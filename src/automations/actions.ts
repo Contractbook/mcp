@@ -257,8 +257,8 @@ const signee = z.strictObject({
     .min(0)
     .optional()
     .describe(
-      "Position in the signing order, from 0, counted across all parties (default: the order the signees are listed in). " +
-        "Used when signing_order_mode is strict or grouped; in grouped mode signees with the same position sign in parallel",
+      "Position in the signing order, counted across all parties: lower signs first (default: where the signee is listed). " +
+        "Used when signing_order_mode is strict or grouped; in grouped mode signees given the same position sign in parallel",
     ),
   signature_verification_methods: z
     .array(z.enum(signatureVerificationMethods))
@@ -351,18 +351,54 @@ const draft = z.strictObject({
     .describe("Rows for the template's dynamic tables, taken from table variables"),
 });
 
+/**
+ * The API lets the signee at position 0 sign first and then the ones at the next position, so a
+ * sequence that starts later or has a gap leaves signees without access. The positions given are
+ * therefore turned into ranks; a signee without one takes the place it is listed at.
+ */
+function signingRanks(orders: (number | undefined)[], grouped: boolean): number[] {
+  const sorted = orders
+    .map((order, listed) => ({ order, listed, position: order ?? listed }))
+    .sort(
+      (a, b) =>
+        a.position - b.position ||
+        Number(a.order === undefined) - Number(b.order === undefined) ||
+        a.listed - b.listed,
+    );
+  const ranks: number[] = [];
+  let rank = -1;
+  let previous: number | undefined;
+  for (const { order, listed } of sorted) {
+    const sameGroup = grouped && order !== undefined && order === previous;
+    rank += sameGroup ? 0 : 1;
+    previous = order;
+    ranks[listed] = rank;
+  }
+  return ranks;
+}
+
 /** Splits parties with nested signees into the party and signee lists the API stores. */
 function prepareDraft(config: StepConfig): StepConfig {
   const { parties = [], ...rest } = (config.draft ?? {}) as z.infer<typeof draft>;
   const identified = parties.map((item: Party) => ({ id: randomUUID(), ...item }));
-  const ordered = rest.signing_order_mode === "strict" || rest.signing_order_mode === "grouped";
-  let listed = 0;
+  const signees = identified.flatMap(({ id, type, signees }) =>
+    signees.map((item) => ({ ...item, visible_party_id: id, type })),
+  );
+  const mode = rest.signing_order_mode;
+  const ranks =
+    mode === "strict" || mode === "grouped"
+      ? signingRanks(
+          signees.map((item) => item.order),
+          mode === "grouped",
+        )
+      : [];
 
   return {
     ...config,
     draft: {
       ...rest,
-      // The builder's form reads these without checking that they exist.
+      // The builder's validation needs these to be present. An empty data_fields list also means
+      // "no data field has a value" to the API, where an absent one keeps the template's values.
       message: rest.message ?? { content: "" },
       data_fields: rest.data_fields ?? [],
       attachments: rest.attachments ?? [],
@@ -375,18 +411,16 @@ function prepareDraft(config: StepConfig): StepConfig {
         number: number ?? "",
         reference: reference ?? "",
       })),
-      parties: identified.flatMap(({ id, type, signees }) =>
-        signees.map((item) => ({
-          visible_party_id: id,
-          type,
-          email: item.email,
-          full_name: item.full_name ?? "",
-          title: item.title ?? "",
-          order: ordered ? (item.order ?? listed++) : undefined,
-          signature_verification_methods: item.signature_verification_methods ?? ["sms"],
-          assigned_data_fields: item.assigned_data_fields ?? [],
-        })),
-      ),
+      parties: signees.map((item, index) => ({
+        visible_party_id: item.visible_party_id,
+        type: item.type,
+        email: item.email,
+        full_name: item.full_name ?? "",
+        title: item.title ?? "",
+        order: ranks[index],
+        signature_verification_methods: item.signature_verification_methods ?? ["sms"],
+        assigned_data_fields: item.assigned_data_fields ?? [],
+      })),
     },
   };
 }

@@ -223,7 +223,7 @@ describe("action configs", () => {
         email: `{{ ${triggerId}:document_owner:email }}`,
         full_name: "",
         title: "",
-        order: 3,
+        order: 1,
         signature_verification_methods: ["sms"],
         assigned_data_fields: [],
       },
@@ -249,8 +249,23 @@ describe("action configs", () => {
     expect(signeeOrders("strict", [[undefined], [undefined, undefined]])).toEqual([0, 1, 2]);
   });
 
-  it("keeps the positions that define the groups in grouped mode", () => {
+  it.each([
+    ["starts later than 0", [[1], [2]], [0, 1]],
+    ["has a gap", [[0], [2]], [0, 1]],
+    ["repeats a position", [[1], [1, 0]], [1, 2, 0]],
+    ["is given for some signees only", [[0], [undefined, undefined]], [0, 1, 2]],
+    ["puts a listed-first signee last", [[2], [undefined]], [1, 0]],
+  ])("stores a strict order without gaps from 0 when it %s", (_, orders, expected) => {
+    expect(signeeOrders("strict", orders)).toEqual(expected);
+  });
+
+  it("keeps signees given the same position together in grouped mode", () => {
     expect(signeeOrders("grouped", [[0], [0, 1]])).toEqual([0, 0, 1]);
+    expect(signeeOrders("grouped", [[2], [5, 2]])).toEqual([0, 1, 0]);
+  });
+
+  it("does not group a signee with one that merely is listed at that position", () => {
+    expect(signeeOrders("grouped", [[1], [undefined, 1]])).toEqual([0, 1, 0]);
   });
 
   it("stores no positions when signing in any order", () => {
