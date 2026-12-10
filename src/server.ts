@@ -9,6 +9,10 @@ import {
   getDocumentContentConfig,
   getDocumentContentHandler,
 } from "./tools/get-document-content.js";
+import {
+  getAutomationStepTypesConfig,
+  getAutomationStepTypesHandler,
+} from "./tools/get-automation-step-types.js";
 import { getTemplateConfig, getTemplateHandler } from "./tools/get-template.js";
 import { listDocumentsConfig, listDocumentsHandler } from "./tools/list-documents.js";
 import { listFormsConfig, listFormsHandler } from "./tools/list-forms.js";
@@ -45,6 +49,11 @@ export function createServer({ client, appUrl }: ServerDependencies): McpServer 
     createDocumentFromTemplateHandler(client, appUrl),
   );
   server.registerTool("list_forms", listFormsConfig, listFormsHandler(client));
+  server.registerTool(
+    "get_automation_step_types",
+    getAutomationStepTypesConfig,
+    getAutomationStepTypesHandler(),
+  );
 
   return server;
 }
