@@ -5,6 +5,10 @@ import {
   addAutomationActionConfig,
   addAutomationActionHandler,
 } from "./tools/add-automation-action.js";
+import {
+  configureAutomationActionConfig,
+  configureAutomationActionHandler,
+} from "./tools/configure-automation-action.js";
 import { createAutomationConfig, createAutomationHandler } from "./tools/create-automation.js";
 import {
   createDocumentFromTemplateConfig,
@@ -68,6 +72,11 @@ export function createServer({ client, appUrl }: ServerDependencies): McpServer 
     "add_automation_action",
     addAutomationActionConfig,
     addAutomationActionHandler(client, appUrl),
+  );
+  server.registerTool(
+    "configure_automation_action",
+    configureAutomationActionConfig,
+    configureAutomationActionHandler(client, appUrl),
   );
 
   return server;
