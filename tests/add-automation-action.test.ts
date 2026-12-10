@@ -110,7 +110,16 @@ describe("addAutomationActionHandler", () => {
 
   it("adds a configured action at the requested position", async () => {
     const config = { document_id: documentIdPlaceholder, autosign: true };
-    const { fetchImpl, requests } = fakeFetch(routes({ config }));
+    const [getAutomation, createAction, getVariables] = routes({ config });
+    // The API puts the new action where it was asked to and moves the others down.
+    const { fetchImpl, requests } = fakeFetch([
+      getAutomation,
+      {
+        ...createAction,
+        response: { actions: [action(newActionId, 1, { config }), action(firstActionId, 2)] },
+      },
+      getVariables,
+    ]);
     const handler = addAutomationActionHandler(makeClient(fetchImpl), appUrl);
 
     const result = await handler({
@@ -128,11 +137,12 @@ describe("addAutomationActionHandler", () => {
       config,
       list_item_resolvers: {},
     });
+    expect(requests[1].headers["content-type"]).toBe("application/json");
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.action).toEqual({
       id: newActionId,
       type: "send_for_signature",
-      position: 2,
+      position: 1,
       configured: true,
     });
     expect(parsed.unverified_placeholders).toBeUndefined();
@@ -315,6 +325,48 @@ describe("addAutomationActionHandler", () => {
       expect(requests).toHaveLength(0);
     },
   );
+
+  it("does not take an action someone else added meanwhile for the new one", async () => {
+    const theirs = "5d1c7a90-3b7e-4c1d-8f52-6a0b9e4d2c04";
+    const [getAutomation, createAction, getVariables] = routes({});
+    const { fetchImpl } = fakeFetch([
+      getAutomation,
+      {
+        ...createAction,
+        response: {
+          actions: [
+            action(theirs, 1, { type: "create_reminder" }),
+            action(firstActionId, 2),
+            action(newActionId, 3, { type: "share_document" }),
+          ],
+        },
+      },
+      getVariables,
+    ]);
+    const handler = addAutomationActionHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({ automation_id: automationId, type: "share_document" });
+
+    expect(JSON.parse(result.content[0].text).action).toMatchObject({
+      id: newActionId,
+      type: "share_document",
+      position: 3,
+    });
+  });
+
+  it("returns isError when the API does not return the new action", async () => {
+    const [getAutomation, createAction] = routes({});
+    const { fetchImpl } = fakeFetch([
+      getAutomation,
+      { ...createAction, response: { actions: [action(firstActionId, 1)] } },
+    ]);
+    const handler = addAutomationActionHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({ automation_id: automationId, type: "send_for_signature" });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("did not return the new action");
+  });
 
   it("does not load the variables for a config without placeholders", async () => {
     const config = { url: "https://example.com/hook", method: "post", fields: [], headers: [] };

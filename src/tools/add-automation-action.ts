@@ -66,14 +66,15 @@ export function addAutomationActionHandler(client: ContractbookClient, appUrl: s
       const action = await inSequence(args.automation_id, async () => {
         const automation = await client.getAutomation(args.automation_id);
         const existing = automation.actions ?? [];
+        const order = args.position ?? existing.length + 1;
         const response = await client.createAutomationAction(args.automation_id, {
           type: args.type,
           name: args.name,
-          action_order: args.position ?? existing.length + 1,
+          action_order: order,
           config: config ?? {},
           list_item_resolvers: resolvers,
         });
-        return findAdded(existing, response.actions ?? []);
+        return findAdded(existing, response.actions ?? [], args.type, order);
       });
       const url = automationUrl(appUrl, args.automation_id);
 
@@ -111,9 +112,19 @@ export function addAutomationActionHandler(client: ContractbookClient, appUrl: s
   };
 }
 
-function findAdded(before: AutomationAction[], after: AutomationAction[]): AutomationAction {
+/**
+ * The response lists every action. Someone may have added one in the builder since the automation
+ * was read, so the new action is the unseen one of this type, at the position asked for if several are.
+ */
+function findAdded(
+  before: AutomationAction[],
+  after: AutomationAction[],
+  type: string,
+  order: number,
+): AutomationAction {
   const known = new Set(before.map((action) => action.id));
-  const added = after.find((action) => !known.has(action.id));
+  const unseen = after.filter((action) => !known.has(action.id) && action.type === type);
+  const added = unseen.find((action) => action.action_order === order) ?? unseen[0];
   if (!added?.id) {
     throw new Error("Contractbook did not return the new action");
   }
