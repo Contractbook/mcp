@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 
 import type { ContractbookClient } from "./contractbook/client.js";
+import { createAutomationConfig, createAutomationHandler } from "./tools/create-automation.js";
 import {
   createDocumentFromTemplateConfig,
   createDocumentFromTemplateHandler,
@@ -53,6 +54,11 @@ export function createServer({ client, appUrl }: ServerDependencies): McpServer 
     "get_automation_step_types",
     getAutomationStepTypesConfig,
     getAutomationStepTypesHandler(),
+  );
+  server.registerTool(
+    "create_automation",
+    createAutomationConfig,
+    createAutomationHandler(client, appUrl),
   );
 
   return server;

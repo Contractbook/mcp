@@ -1,4 +1,12 @@
+import { z } from "zod";
+
 import { errorMessage } from "./shared.js";
+
+export const configSchema = z.record(z.string(), z.unknown());
+
+export function automationUrl(appUrl: string, automationId: string | undefined) {
+  return automationId ? `${appUrl}/automations-hub#automation-builder=${automationId}` : undefined;
+}
 
 // A type alias, not an interface: the SDK's result type has an index signature.
 export type ToolResult = {
