@@ -31,10 +31,11 @@ it.
 
 The server is launched by an MCP client, not run standalone. Environment variables:
 
-| Variable               | Required | Default                        |
-| ---------------------- | -------- | ------------------------------ |
-| `CONTRACTBOOK_API_KEY` | yes      | —                              |
-| `CONTRACTBOOK_APP_URL` | no       | `https://app.contractbook.com` |
+| Variable                | Required | Default                        |
+| ----------------------- | -------- | ------------------------------ |
+| `CONTRACTBOOK_API_KEY`  | yes      | —                              |
+| `CONTRACTBOOK_BASE_URL` | no       | `https://api.contractbook.com` |
+| `CONTRACTBOOK_APP_URL`  | no       | `https://app.contractbook.com` |
 
 `CONTRACTBOOK_APP_URL` is the web-app host used to build document links returned
 by the tools.
@@ -63,10 +64,37 @@ The `setup` command writes this entry:
 | `list_templates`                | Lists the contract templates available to the user                                                           |
 | `get_template`                  | Returns a template's details, including its data fields                                                      |
 | `create_document_from_template` | Creates a draft document from a template, with optional overrides                                            |
+| `list_forms`                    | Lists the forms (questionnaires) an automation can be triggered by                                           |
+| `get_automation_step_types`     | Lists the triggers and actions an automation can use, or returns the config schema of the ones asked for     |
+| `create_automation`             | Creates an unpublished automation with its trigger                                                           |
+| `add_automation_action`         | Adds an action to an unpublished automation and returns the variables it can use                             |
+| `configure_automation_action`   | Sets or replaces the config of an action in an unpublished automation                                        |
 
-All tools are read-only except `create_document_from_template`, which creates a
-draft. Drafts are not sent for signature — the returned url opens the draft in
-the web app for review.
+All tools are read-only except `create_document_from_template` and the three
+that write automations. Drafts are not sent for signature — the returned url
+opens the draft in the web app for review.
+
+### Automations
+
+Automations are built in steps: `create_automation` with a trigger, then
+`add_automation_action` for each action, in the order they should run. Step
+configs are checked against the schemas in `src/automations/` before they are
+saved, and `get_automation_step_types` serves those schemas to the client.
+
+Automations are created unpublished and nothing here publishes them. Every
+response carries a url that opens the automation in the builder, where the user
+reviews and publishes it. Contractbook checks an automation fully only at that
+point, so a config these tools accept can still be turned down on publish.
+
+The schemas follow what the web app's builder accepts, not only what the API
+runs: the builder marks a step it cannot validate as unfinished and will not
+publish the automation. Condition groups are therefore flat (the API also runs
+nested ones, the builder cannot show them).
+
+The API key's company needs access to the automation builder, and steps for
+HubSpot, Pipedrive, Salesforce, Slack, QuickBooks and Zenegy need that
+integration connected in Contractbook. The webhook trigger needs webhooks
+enabled for automations on the company's plan.
 
 ## Testing
 
@@ -75,3 +103,25 @@ pnpm run check
 pnpm run lint
 pnpm test
 ```
+
+### Against a local API
+
+The unit tests use a fake API. To try the tools for real, run the Contractbook
+API locally (port 4000) and, to open the returned links, the web app (port
+9090), then point the server at them:
+
+```sh
+pnpm run build
+claude mcp add contractbook-local \
+  -e CONTRACTBOOK_API_KEY=<key of a local user> \
+  -e CONTRACTBOOK_BASE_URL=http://localhost:4000 \
+  -e CONTRACTBOOK_APP_URL=http://localhost:9090 \
+  -- node "$PWD/dist/index.js"
+```
+
+The local user's company needs API keys and the automation builder enabled,
+and webhooks for automations if the webhook trigger is used. Ask in plain
+words for an automation, open the url from the answer, and publish it in the
+builder. A draft-created trigger is the quickest to fire: create a document
+from the template with `create_document_from_template` and read the run under
+the automation's history.
