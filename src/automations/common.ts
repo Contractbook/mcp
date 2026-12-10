@@ -59,6 +59,11 @@ export const placeholder = z
 /** Text that may mix literal characters with variable placeholders. */
 export const template = z.string();
 
+/** Text with at least one placeholder in it, for values whose literal form is checked separately. */
+export const withPlaceholder = z
+  .string()
+  .regex(new RegExp(PLACEHOLDER), "must contain a variable placeholder");
+
 export const uuidOrPlaceholder = z.union([z.uuid(), placeholder]);
 
 export const documentId = uuidOrPlaceholder.describe(

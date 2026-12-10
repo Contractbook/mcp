@@ -10,6 +10,7 @@ import {
   type StepConfig,
   type StepDefinition,
   template,
+  withPlaceholder,
 } from "./common.js";
 import { comparisonShape, conditionGroup } from "./conditions.js";
 import { selectedRelationships } from "./triggers.js";
@@ -19,13 +20,18 @@ const timeScales = ["hours", "days", "weeks", "months", "years"] as const;
 // Task actions
 
 const offset = z.strictObject({
-  num_units: z.number().int().min(0),
+  num_units: z.number().int().min(1),
   time_scale: z.enum(timeScales),
   backwards: z.boolean().describe("true counts back from the reference date, false forward"),
 });
 
+const today = () => new Date().toISOString().slice(0, 10);
+
 const dateInput = z
-  .union([placeholder, z.iso.date(), z.iso.datetime()])
+  .union([
+    placeholder,
+    z.iso.date().refine((date) => date > today(), "must be a date in the future"),
+  ])
   .describe("A date placeholder, or a fixed YYYY-MM-DD date that is still in the future");
 
 const dueDate = z
@@ -184,15 +190,15 @@ const transformData = z.discriminatedUnion("transform_type", [
   ),
   transform(
     "date_calculation",
-    z.union([
+    z.discriminatedUnion("operator", [
       z.strictObject({
         variable: input,
         label,
         operator: z.enum(["add", "subtract"]),
         time_scale: z.enum(timeScales),
         num_units: z
-          .union([z.number().int(), z.string().regex(/^\d+$/), placeholder])
-          .describe("A whole number, or a placeholder that resolves to one"),
+          .union([z.number().int().min(1), z.string().regex(/^0*[1-9]\d*$/), placeholder])
+          .describe("A whole number above 0, or a placeholder that resolves to one"),
       }),
       z.strictObject({
         variable: input,
@@ -248,7 +254,9 @@ const assignedDataFields = z
   .describe("Data fields this person is asked to fill in");
 
 const signee = z.strictObject({
-  email: template.min(1).describe("Signee's email address, or a placeholder"),
+  email: z
+    .union([z.email(), withPlaceholder])
+    .describe("Signee's email address, or text with a placeholder that resolves to one"),
   full_name: template.optional(),
   title: template.optional(),
   order: z
@@ -262,6 +270,7 @@ const signee = z.strictObject({
     ),
   signature_verification_methods: z
     .array(z.enum(signatureVerificationMethods))
+    .min(1)
     .optional()
     .describe("Allowed signature types (default sms); the document owner can have only one"),
   assigned_data_fields: assignedDataFields.optional(),
@@ -425,32 +434,62 @@ function prepareDraft(config: StepConfig): StepConfig {
   };
 }
 
-const dataFieldValue = z.strictObject({
-  name: template
-    .min(1)
-    .describe(
-      "Data field name, unique within the action; a field with this name and type is updated or created",
-    ),
-  type: z.enum(dataFieldTypes),
-  value: template
-    .min(1)
-    .describe(
-      "Value as a string, may contain placeholders: YYYY-MM-DD for date, a plain number for number, true or false for checkbox",
-    ),
-  formatting: z
-    .union([
-      z
-        .strictObject({ date: z.string().nullable() })
-        .describe("Display format of a date, e.g. DD/MM/YYYY"),
-      z
-        .strictObject({
-          grouping: z.enum(["none", "dot", "comma", "space"]).nullable(),
-          fractional: z.boolean(),
-        })
-        .describe("Display format of a number"),
-    ])
-    .optional(),
-});
+const dataFieldDateFormats = [...outputDateFormats, "medium", "long"] as const;
+
+const literalValueChecks: Record<string, { fits: (value: string) => boolean; expected: string }> = {
+  date: { fits: (value) => z.iso.date().safeParse(value).success, expected: "a YYYY-MM-DD date" },
+  number: {
+    fits: (value) => /^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(value),
+    expected: "a plain number such as 1200 or 1200.5",
+  },
+  checkbox: { fits: (value) => value === "true" || value === "false", expected: "true or false" },
+};
+
+const dataFieldValue = z
+  .strictObject({
+    name: template
+      .min(1)
+      .describe(
+        "Data field name, unique within the action; a field with this name and type is updated or created",
+      ),
+    type: z.enum(dataFieldTypes),
+    value: template
+      .min(1)
+      .describe(
+        "Value as a string, may contain placeholders: YYYY-MM-DD for date, a plain number for number, true or false for checkbox",
+      ),
+    formatting: z
+      .union([
+        z
+          .strictObject({ date: z.enum(dataFieldDateFormats).nullable() })
+          .describe("Display format of a date field"),
+        z
+          .strictObject({
+            grouping: z.enum(["none", "dot", "comma", "space"]).nullable(),
+            fractional: z.boolean(),
+          })
+          .describe("Display format of a number field"),
+      ])
+      .optional(),
+  })
+  .superRefine((field, context) => {
+    const check = literalValueChecks[field.type];
+    if (check && !field.value.includes("{{") && !check.fits(field.value)) {
+      context.addIssue({
+        code: "custom",
+        path: ["value"],
+        message: `must be ${check.expected} or contain a placeholder`,
+      });
+    }
+    const formats = field.formatting && ("date" in field.formatting ? "date" : "number");
+    if (formats && formats !== field.type) {
+      context.addIssue({
+        code: "custom",
+        path: ["formatting"],
+        message: `${formats} formatting cannot be used on a ${field.type} field`,
+      });
+    }
+  });
 
 const collaborator = z.strictObject({
   email: emailOrPlaceholder.describe("One email address, or a placeholder that resolves to one"),
@@ -469,11 +508,21 @@ const collaborator = z.strictObject({
     .describe("For a filler with assign_all_data_fields false: the data fields to assign"),
 });
 
-const nameValue = (name: string, value: string) =>
-  z.strictObject({
-    name: z.string().min(1).describe(name),
-    value: z.union([template, z.number(), z.boolean()]).describe(value),
-  });
+const nameValue = (name: z.ZodString, value: string) =>
+  z
+    .array(
+      z.strictObject({
+        name,
+        value: z.union([template.trim().min(1), z.number(), z.boolean()]).describe(value),
+      }),
+    )
+    .refine(
+      (items) => new Set(items.map((item) => item.name)).size === items.length,
+      "names must be unique",
+    );
+
+const webhookUrl =
+  /^https?:\/\/(www\.)?[-a-zA-Z0-9@:%._~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b[-a-zA-Z0-9()@:%_.~#?&/=]*$/;
 
 // CRM actions
 
@@ -673,21 +722,23 @@ export const actions: StepDefinition[] = [
     type: "webhook_action",
     summary: "Send an HTTP POST or PATCH request with a JSON or form body to a URL",
     config: z.strictObject({
-      url: template.min(1).describe("Full URL with scheme; may contain placeholders"),
+      url: z
+        .union([z.string().regex(webhookUrl, "must be a full http or https URL"), withPlaceholder])
+        .describe("Full URL with scheme and a public host name; may contain placeholders"),
       method: z.enum(["post", "patch"]).optional().describe("Default post"),
-      fields: z
-        .array(
-          nameValue(
-            "Key in the request body; dots nest objects, e.g. customer.email",
-            "Value; strings may contain placeholders",
-          ),
-        )
-        .describe("Body of the request; may be empty"),
-      headers: z
-        .array(nameValue("Header name", "Header value; may contain placeholders"))
-        .describe(
-          "Extra request headers; may be empty. Content-Type may be application/json (default) or application/x-www-form-urlencoded",
-        ),
+      fields: nameValue(
+        z
+          .string()
+          .regex(/^\w+(?:\.\w+)*$/, "must be words joined by dots")
+          .describe("Key in the request body; dots nest objects, e.g. customer.email"),
+        "Value; strings may contain placeholders",
+      ).describe("Body of the request; may be empty"),
+      headers: nameValue(
+        z.string().trim().min(1).describe("Header name"),
+        "Header value; may contain placeholders",
+      ).describe(
+        "Extra request headers; may be empty. Content-Type may be application/json (default) or application/x-www-form-urlencoded",
+      ),
     }),
     example: {
       url: "https://example.com/hooks/contract-signed",

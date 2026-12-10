@@ -93,7 +93,7 @@ export const comparisonShape = {
         "boolean: only is_true, is_false. Every other type also has is_empty and is_not_empty",
     ),
   arguments: z
-    .array(template)
+    .array(template.min(1))
     .describe(
       "One value to compare with, as a string that may contain placeholders (dates as YYYY-MM-DD, times as HH:MM:SS); " +
         "empty for is_true, is_false, is_empty and is_not_empty",

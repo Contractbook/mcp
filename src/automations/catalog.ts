@@ -26,7 +26,7 @@ export function summarizeStep(definition: StepDefinition) {
   };
 }
 
-const PLACEHOLDER_PATTERN_START = "^\\{\\{ ";
+const PLACEHOLDER_PATTERN = "\\{\\{ (?:list_item:";
 
 /**
  * Drops what a reader of the schema does not need: the long patterns that only restate a format or
@@ -41,9 +41,11 @@ function trimSchema(node: unknown): unknown {
   }
   const { $schema: _dialect, ...schema } = node as Record<string, unknown>;
   if (typeof schema.pattern === "string") {
-    if (schema.pattern.startsWith(PLACEHOLDER_PATTERN_START)) {
+    if (schema.pattern.includes(PLACEHOLDER_PATTERN)) {
+      schema.description ??= schema.pattern.startsWith("^")
+        ? "A single variable placeholder"
+        : "Text with a variable placeholder in it";
       delete schema.pattern;
-      schema.description ??= "A single variable placeholder";
     } else if (schema.format !== undefined) {
       delete schema.pattern;
     }

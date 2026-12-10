@@ -151,22 +151,13 @@ export const triggers: StepDefinition[] = [
   {
     type: "task_due_date_reached",
     summary: "A task's due date is today; checked once a day",
-    config: z.union([
-      documentScope({
-        task_type: taskType,
-        trigger_on_completed: z
-          .boolean()
-          .optional()
-          .describe("Also fire for tasks that are already completed (default false)"),
-      }),
-      z.strictObject({
-        task_id: z.uuid().describe("ID of the one task to watch, instead of a task type"),
-        trigger_on_completed: z
-          .boolean()
-          .optional()
-          .describe("Also fire if the task is already completed (default false)"),
-      }),
-    ]),
+    config: documentScope({
+      task_type: taskType,
+      trigger_on_completed: z
+        .boolean()
+        .optional()
+        .describe("Also fire for tasks that are already completed (default false)"),
+    }),
     example: { document_level: "all", task_type: ["renewal"] },
     variables: taskVariables,
     notes: ["The automation's owner must be an assignee or follower of the task."],

@@ -71,9 +71,12 @@ describe("trigger configs", () => {
     ).toThrow(/task_type/);
   });
 
-  it("accepts a single task instead of a task type for task_due_date_reached", () => {
-    const config = { task_id: "7b0b8a52-8c26-4f0e-9d5c-2f3f8f1f8c11", trigger_on_completed: true };
-    expect(prepare("trigger", "task_due_date_reached", config)).toEqual(config);
+  it("rejects a single task for task_due_date_reached, which the builder cannot publish", () => {
+    expect(() =>
+      prepare("trigger", "task_due_date_reached", {
+        task_id: "7b0b8a52-8c26-4f0e-9d5c-2f3f8f1f8c11",
+      }),
+    ).toThrow(/Invalid config for task_due_date_reached/);
   });
 
   it("generates the webhook id and url the server expects", () => {
@@ -351,6 +354,189 @@ describe("action configs", () => {
         alerts: [],
       }),
     ).toThrow(/assignees[\s\S]*due_date|due_date[\s\S]*assignees/);
+  });
+
+  const task = {
+    document_id: documentId,
+    title: "Review",
+    description: "",
+    assignees: [{ email: "legal@example.com" }],
+    followers: [],
+    alerts: [],
+  };
+  const inDays = (days: number) => ({
+    type: "relative_to_execution_date",
+    offset: { num_units: days, time_scale: "days", backwards: false },
+  });
+
+  it("rejects a task offset of zero, which the builder cannot publish", () => {
+    expect(() =>
+      prepare("action", "request_review", { ...task, due_date: inDays(1) }),
+    ).not.toThrow();
+    expect(() => prepare("action", "request_review", { ...task, due_date: inDays(0) })).toThrow(
+      /num_units/,
+    );
+  });
+
+  it.each([
+    ["a date with a time", "2999-01-01T10:00:00Z"],
+    ["a date in the past", "2001-01-01"],
+  ])("rejects %s as a fixed task date", (_, input) => {
+    const fixed = (value: string) => ({ type: "manual_or_variable", input: value });
+
+    expect(() =>
+      prepare("action", "request_review", { ...task, due_date: fixed("2999-01-01") }),
+    ).not.toThrow();
+    expect(() => prepare("action", "request_review", { ...task, due_date: fixed(input) })).toThrow(
+      /due_date/,
+    );
+  });
+
+  it("rejects a date calculation by zero units", () => {
+    const calculation = (units: unknown) => ({
+      transform_type: "date_calculation",
+      definitions: [
+        {
+          variable: documentId,
+          label: "Later",
+          operator: "add",
+          time_scale: "days",
+          num_units: units,
+        },
+      ],
+    });
+
+    expect(() => prepare("action", "transform_data", calculation("30"))).not.toThrow();
+    expect(() => prepare("action", "transform_data", calculation(0))).toThrow(/num_units/);
+    expect(() => prepare("action", "transform_data", calculation("0"))).toThrow(/num_units/);
+  });
+
+  it("rejects a condition that compares with an empty value", () => {
+    expect(() =>
+      prepare("action", "only_continue_if", {
+        condition_group: {
+          operator: "and",
+          conditions: [
+            {
+              variable_placeholder: documentId,
+              variable_type: "text",
+              operator: "is_equal_to",
+              arguments: [""],
+            },
+          ],
+          child_groups: [],
+        },
+      }),
+    ).toThrow(/arguments/);
+  });
+
+  it.each([
+    ["a signee email that is neither an email nor a placeholder", { email: "Jane Doe" }, /email/],
+    [
+      "an empty list of signature types",
+      { email: "jane@acme.com", signature_verification_methods: [] },
+      /signature_verification_methods/,
+    ],
+  ])("rejects %s", (_, signee, message) => {
+    expect(() =>
+      prepare("action", "create_draft", {
+        template_id: templateId,
+        draft: { title: "NDA", parties: [{ type: "company", signees: [signee] }] },
+      }),
+    ).toThrow(message);
+  });
+
+  it("accepts a signee email built from a placeholder", () => {
+    expect(() =>
+      prepare("action", "create_draft", {
+        template_id: templateId,
+        draft: {
+          title: "NDA",
+          parties: [
+            { type: "company", signees: [{ email: `{{ ${triggerId}:document_owner:email }}` }] },
+          ],
+        },
+      }),
+    ).not.toThrow();
+  });
+
+  const webhook = { url: "https://example.com/hook", method: "post", fields: [], headers: [] };
+
+  it.each([
+    ["a URL without a scheme", { url: "example.com/hook" }, /url/],
+    [
+      "a body key that is not a path",
+      { fields: [{ name: "customer email", value: "x" }] },
+      /fields/,
+    ],
+    [
+      "a body key used twice",
+      {
+        fields: [
+          { name: "id", value: "1" },
+          { name: "id", value: "2" },
+        ],
+      },
+      /names must be unique/,
+    ],
+    ["an empty body value", { fields: [{ name: "id", value: " " }] }, /fields/],
+    ["a header without a value", { headers: [{ name: "X-Token", value: "" }] }, /headers/],
+  ])("rejects a webhook action with %s", (_, change, message) => {
+    expect(() => prepare("action", "webhook_action", webhook)).not.toThrow();
+    expect(() => prepare("action", "webhook_action", { ...webhook, ...change })).toThrow(message);
+  });
+
+  it("accepts a webhook URL that comes from a placeholder", () => {
+    expect(() =>
+      prepare("action", "webhook_action", {
+        ...webhook,
+        url: `{{ ${triggerId}:document.data_fields:Callback URL }}`,
+      }),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ["a date in another format", { type: "date", value: "01/02/2026" }, /YYYY-MM-DD/],
+    ["a number that is not one", { type: "number", value: "abc" }, /plain number/],
+    [
+      "a checkbox that is neither true nor false",
+      { type: "checkbox", value: "yes" },
+      /true or false/,
+    ],
+    [
+      "number formatting on a date field",
+      { type: "date", value: "2026-02-01", formatting: { grouping: "dot", fractional: false } },
+      /number formatting cannot be used on a date field/,
+    ],
+    [
+      "a date format the API does not know",
+      { type: "date", value: "2026-02-01", formatting: { date: "DD.MM.YY" } },
+      /formatting/,
+    ],
+  ])("rejects a data field with %s, which would fail on publish", (_, field, message) => {
+    expect(() =>
+      prepare("action", "create_or_update_data_fields", {
+        document_id: documentId,
+        data_fields: [{ name: "Field", ...field }],
+      }),
+    ).toThrow(message);
+  });
+
+  it("leaves a data field value with a placeholder to be checked when it runs", () => {
+    expect(() =>
+      prepare("action", "create_or_update_data_fields", {
+        document_id: documentId,
+        data_fields: [
+          { name: "Signed", type: "date", value: `{{ ${triggerId}:document:signed_at }}` },
+          {
+            name: "Value",
+            type: "number",
+            value: "1200.50",
+            formatting: { grouping: "dot", fractional: true },
+          },
+        ],
+      }),
+    ).not.toThrow();
   });
 
   it("keeps extra Zenegy employee fields", () => {
