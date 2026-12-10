@@ -164,6 +164,67 @@ describe("addAutomationActionHandler", () => {
     ).toEqual([triggerId]);
   });
 
+  it.each([
+    ["the form copied with its angle brackets", "{{ <step_id>:document:title }}"],
+    ["no spaces inside the braces", `{{${triggerId}:document:title}}`],
+    ["no group", `{{ ${triggerId}:title }}`],
+    ["no closing braces", `{{ ${triggerId}:document:title`],
+  ])("warns about text that looks like a placeholder but has %s", async (_, text) => {
+    const config = { channel_or_user_id: "C024BE91L", message: `Signed: ${text}` };
+    const [getAutomation, createAction] = routes({ type: "slack_send_message", config });
+    const { fetchImpl } = fakeFetch([getAutomation, createAction]);
+    const handler = addAutomationActionHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({
+      automation_id: automationId,
+      type: "slack_send_message",
+      config,
+    });
+
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.action.configured).toBe(true);
+    expect(parsed.malformed_placeholders).toEqual([text]);
+    expect(parsed.malformed_placeholders_note).toContain("literal text");
+  });
+
+  it("reports a malformed placeholder next to a well-formed one that checks out", async () => {
+    const config = {
+      channel_or_user_id: "C024BE91L",
+      message: `{{ ${triggerId}:document:title }} by {{ owner }}`,
+    };
+    const { fetchImpl } = fakeFetch(routes({ type: "slack_send_message", config }));
+    const handler = addAutomationActionHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({
+      automation_id: automationId,
+      type: "slack_send_message",
+      config,
+    });
+
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.malformed_placeholders).toEqual(["{{ owner }}"]);
+    expect(parsed.unverified_placeholders).toBeUndefined();
+  });
+
+  it("flags a list placeholder that reads a field the list does not have", async () => {
+    const typo = `{{ list_item:${resolverId}:${triggerId}:document.party:emial }}`;
+    const config = { channel_or_user_id: "C024BE91L", message: `Signed by ${typo}` };
+    const resolvers = { [resolverId]: { type: "all", list_items_id: "document.party" } };
+    const { fetchImpl } = fakeFetch(
+      routes({ type: "slack_send_message", config, list_item_resolvers: resolvers }),
+    );
+    const handler = addAutomationActionHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({
+      automation_id: automationId,
+      type: "slack_send_message",
+      config,
+      list_item_resolvers: resolvers,
+    });
+
+    expect(JSON.parse(result.content[0].text).unverified_placeholders).toEqual([typo]);
+  });
+
   it("accepts a list placeholder whose resolver and list exist", async () => {
     const email = `{{ list_item:${resolverId}:${triggerId}:document.party:email }}`;
     const config = {

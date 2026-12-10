@@ -256,17 +256,31 @@ export function presentVariables(available: AvailableVariables) {
   };
 }
 
-function placeholdersIn(value: unknown): string[] {
+function stringsIn(value: unknown): string[] {
   if (typeof value === "string") {
-    return value.match(placeholderPattern) ?? [];
+    return [value];
   }
   if (Array.isArray(value)) {
-    return value.flatMap(placeholdersIn);
+    return value.flatMap(stringsIn);
   }
   if (value !== null && typeof value === "object") {
-    return Object.values(value).flatMap(placeholdersIn);
+    return Object.values(value).flatMap(stringsIn);
   }
   return [];
+}
+
+function placeholdersIn(config: StepConfig): string[] {
+  return stringsIn(config).flatMap((text) => text.match(placeholderPattern) ?? []);
+}
+
+const OPENED_PLACEHOLDER = /\{\{(?:(?!\}\}).)*(?:\}\})?/gs;
+
+/** What is left of `{{ ... }}` once the well-formed placeholders are taken out: the API sends it as literal text. */
+function malformedPlaceholdersIn(config: StepConfig): string[] {
+  const found = stringsIn(config).flatMap(
+    (text) => text.replace(placeholderPattern, "").match(OPENED_PLACEHOLDER) ?? [],
+  );
+  return [...new Set(found.map((text) => text.slice(0, 120)))];
 }
 
 export function hasPlaceholders(config: StepConfig): boolean {
@@ -345,14 +359,16 @@ function stepsToReview(unverified: string[], available: StepVariables[]): StepVa
 
 const unverifiedPlaceholdersNote =
   "These placeholders are not among the variables Contractbook reports for this action. " +
-  "A `document.data_fields` placeholder still resolves at run time when the document has a data field with that name; " +
-  "any other unknown placeholder resolves to an empty value. Correct any mistake with configure_automation_action.";
+  "A `document.data_fields` placeholder still resolves at run time when the document has a data field with that name. " +
+  "Any other unknown placeholder resolves to an empty value, or fails the run in only_continue_if and transform_data. " +
+  "Correct any mistake with configure_automation_action.";
 
-/**
- * What a result says about the placeholders of a saved config: nothing when they all check out.
- * `available` is undefined when the config has no placeholders and the variables were not loaded.
- */
-export function reviewPlaceholders(config: StepConfig, available: AvailableVariables | undefined) {
+const malformedPlaceholdersNote =
+  "These look like placeholders but are not in the form `{{ <step_id>:<group>:<field> }}`, with a real step ID and " +
+  "the spaces inside the braces, so Contractbook uses them as literal text. " +
+  "Correct them with configure_automation_action unless the braces are meant literally.";
+
+function reviewAgainst(config: StepConfig, available: AvailableVariables | undefined) {
   if (available === undefined) {
     return {};
   }
@@ -368,5 +384,20 @@ export function reviewPlaceholders(config: StepConfig, available: AvailableVaria
     unverified_placeholders: unverified,
     unverified_placeholders_note: unverifiedPlaceholdersNote,
     ...(steps.length > 0 && { available_variables: presentVariables(steps) }),
+  };
+}
+
+/**
+ * What a result says about the placeholders of a saved config: nothing when they all check out.
+ * `available` is undefined when the config has no placeholders and the variables were not loaded.
+ */
+export function reviewPlaceholders(config: StepConfig, available: AvailableVariables | undefined) {
+  const malformed = malformedPlaceholdersIn(config);
+  return {
+    ...(malformed.length > 0 && {
+      malformed_placeholders: malformed,
+      malformed_placeholders_note: malformedPlaceholdersNote,
+    }),
+    ...reviewAgainst(config, available),
   };
 }
