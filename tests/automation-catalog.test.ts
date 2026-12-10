@@ -1,0 +1,395 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  actions,
+  describeStep,
+  findStep,
+  prepareConfig,
+  triggers,
+} from "../src/automations/catalog.js";
+import type { StepConfig } from "../src/automations/common.js";
+
+const context = { apiBaseUrl: "https://api.test" };
+const triggerId = "6fac9b82-cda1-4764-ac22-948acc399d00";
+const templateId = "1e013958-867e-43fb-8210-c98ab139beb6";
+
+function prepare(kind: "trigger" | "action", type: string, config: StepConfig) {
+  return prepareConfig(findStep(kind, type)!, config, context);
+}
+
+describe("step catalog", () => {
+  it.each([...triggers, ...actions])("accepts the $type example", (definition) => {
+    expect(() => prepareConfig(definition, definition.example, context)).not.toThrow();
+  });
+
+  it("has no type that is both a trigger and an action", () => {
+    const types = [...triggers, ...actions].map((definition) => definition.type);
+    expect(new Set(types).size).toBe(types.length);
+  });
+
+  it("describes a step with a JSON schema of its config", () => {
+    const description = describeStep("trigger", findStep("trigger", "draft_created")!);
+    expect(description.kind).toBe("trigger");
+    expect(description.config_schema).toMatchObject({
+      oneOf: [
+        { properties: { draft_level: { const: "all" } } },
+        { required: ["draft_level", "template_id"] },
+      ],
+    });
+  });
+});
+
+describe("trigger configs", () => {
+  it("requires the template for a from_template scope", () => {
+    expect(() =>
+      prepare("trigger", "contract_signed", { document_level: "from_template" }),
+    ).toThrow(/template_id/);
+  });
+
+  it("rejects a template slug, which would publish but never fire", () => {
+    expect(() =>
+      prepare("trigger", "contract_signed", {
+        document_level: "from_template",
+        template_id: "nda-template",
+      }),
+    ).toThrow(/Invalid config for contract_signed/);
+  });
+
+  it("rejects keys the trigger does not have", () => {
+    expect(() => prepare("trigger", "draft_created", { document_level: "all" })).toThrow(
+      /Invalid config for draft_created/,
+    );
+  });
+
+  it("requires task_type to be a one-element list", () => {
+    expect(() =>
+      prepare("trigger", "task_is_done", {
+        document_level: "all",
+        task_type: "approval",
+        start_when: "all_tasks_done",
+      }),
+    ).toThrow(/task_type/);
+  });
+
+  it("accepts a single task instead of a task type for task_due_date_reached", () => {
+    const config = { task_id: "7b0b8a52-8c26-4f0e-9d5c-2f3f8f1f8c11", trigger_on_completed: true };
+    expect(prepare("trigger", "task_due_date_reached", config)).toEqual(config);
+  });
+
+  it("generates the webhook id and url the server expects", () => {
+    const config = prepare("trigger", "webhook_trigger", {
+      variables: [{ label: "email", field_path: "data.contacts[0].email" }],
+    });
+    expect(config.webhook_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(config.url).toBe(
+      `https://api.test/automations/webhooks/contractbook/${String(config.webhook_id)}`,
+    );
+    expect(config.variables).toEqual([{ label: "email", field_path: "data.contacts[0].email" }]);
+  });
+
+  it("rejects webhook labels that repeat or would break the placeholder", () => {
+    const variable = (label: string) => ({ label, field_path: "customer.email" });
+    expect(() =>
+      prepare("trigger", "webhook_trigger", { variables: [variable("email"), variable("email")] }),
+    ).toThrow(/labels must be unique/);
+    expect(() =>
+      prepare("trigger", "webhook_trigger", { variables: [variable("a }} b")] }),
+    ).toThrow(/must not contain/);
+  });
+
+  it("rejects a webhook field path the server cannot read", () => {
+    expect(() =>
+      prepare("trigger", "webhook_trigger", { variables: [{ label: "x", field_path: "data.*" }] }),
+    ).toThrow(/field_path/);
+  });
+
+  it("requires a numeric Pipedrive stage and a text HubSpot stage", () => {
+    expect(() => prepare("trigger", "pipedrive_deal_stage_changed", { stage_id: "3" })).toThrow();
+    expect(() => prepare("trigger", "hubspot_deal_stage_changed", { stage_id: 3 })).toThrow();
+  });
+});
+
+describe("action configs", () => {
+  const documentId = `{{ ${triggerId}:document:id }}`;
+
+  function condition(overrides: Record<string, unknown>) {
+    return {
+      condition_group: {
+        operator: "and",
+        conditions: [
+          {
+            variable_placeholder: `{{ ${triggerId}:document:title }}`,
+            variable_type: "text",
+            operator: "contains",
+            arguments: ["NDA"],
+            ...overrides,
+          },
+        ],
+        child_groups: [],
+      },
+    };
+  }
+
+  it("rejects nested condition groups, which the builder cannot show", () => {
+    const config = condition({});
+    config.condition_group.child_groups = [
+      { operator: "or", conditions: config.condition_group.conditions, child_groups: [] },
+    ] as never;
+    expect(() => prepare("action", "only_continue_if", config)).toThrow(/child_groups/);
+  });
+
+  it("requires at least one condition", () => {
+    expect(() =>
+      prepare("action", "only_continue_if", {
+        condition_group: { operator: "and", conditions: [], child_groups: [] },
+      }),
+    ).toThrow(/conditions/);
+  });
+
+  it("rejects an operator that does not apply to the variable type", () => {
+    expect(() =>
+      prepare("action", "only_continue_if", condition({ variable_type: "boolean" })),
+    ).toThrow(/contains cannot be used with a boolean variable/);
+  });
+
+  it("rejects a comparison without its argument, which would fail on every run", () => {
+    expect(() => prepare("action", "only_continue_if", condition({ arguments: [] }))).toThrow(
+      /contains takes 1 argument/,
+    );
+  });
+
+  it("rejects several placeholders where exactly one is expected", () => {
+    const id = `{{ ${triggerId}:document:id }}`;
+    expect(() => prepare("action", "send_for_signature", { document_id: id })).not.toThrow();
+    expect(() =>
+      prepare("action", "send_for_signature", {
+        document_id: `${id} {{ ${triggerId}:document:title }}`,
+      }),
+    ).toThrow(/document_id/);
+  });
+
+  it("requires the compared variable to be a placeholder", () => {
+    expect(() =>
+      prepare("action", "only_continue_if", condition({ variable_placeholder: "title" })),
+    ).toThrow(/single variable placeholder/);
+  });
+
+  it("splits create_draft parties into the parties and signees the API stores", () => {
+    const config = prepare("action", "create_draft", {
+      template_id: templateId,
+      draft: {
+        title: "NDA",
+        signing_order_mode: "strict",
+        parties: [
+          {
+            type: "company",
+            name: "ACME",
+            reference: "Recipient",
+            signees: [
+              { email: "jane@acme.com", full_name: "Jane Doe" },
+              { email: `{{ ${triggerId}:document_owner:email }}`, order: 3 },
+            ],
+          },
+        ],
+      },
+    });
+    const draft = config.draft as Record<string, { id?: string }[]>;
+    const partyId = draft.visible_parties[0].id;
+
+    expect(draft.visible_parties).toEqual([
+      {
+        id: partyId,
+        type: "company",
+        name: "ACME",
+        address: "",
+        number: "",
+        reference: "Recipient",
+      },
+    ]);
+    expect(draft.parties).toEqual([
+      {
+        visible_party_id: partyId,
+        type: "company",
+        email: "jane@acme.com",
+        full_name: "Jane Doe",
+        title: "",
+        order: 0,
+        signature_verification_methods: ["sms"],
+        assigned_data_fields: [],
+      },
+      {
+        visible_party_id: partyId,
+        type: "company",
+        email: `{{ ${triggerId}:document_owner:email }}`,
+        full_name: "",
+        title: "",
+        order: 3,
+        signature_verification_methods: ["sms"],
+        assigned_data_fields: [],
+      },
+    ]);
+  });
+
+  function signeeOrders(mode: string, orders: (number | undefined)[][]) {
+    const config = prepare("action", "create_draft", {
+      template_id: templateId,
+      draft: {
+        title: "NDA",
+        signing_order_mode: mode,
+        parties: orders.map((party) => ({
+          type: "company",
+          signees: party.map((order, index) => ({ email: `s${index}@example.com`, order })),
+        })),
+      },
+    });
+    return (config.draft as { parties: { order?: number }[] }).parties.map((item) => item.order);
+  }
+
+  it("numbers signees across parties when a strict order is not spelled out", () => {
+    expect(signeeOrders("strict", [[undefined], [undefined, undefined]])).toEqual([0, 1, 2]);
+  });
+
+  it("keeps the positions that define the groups in grouped mode", () => {
+    expect(signeeOrders("grouped", [[0], [0, 1]])).toEqual([0, 0, 1]);
+  });
+
+  it("stores no positions when signing in any order", () => {
+    expect(signeeOrders("random", [[0], [1]])).toEqual([undefined, undefined]);
+  });
+
+  it("stores everything the web app's builder reads, even for a draft with only a title", () => {
+    expect(
+      prepare("action", "create_draft", { template_id: templateId, draft: { title: "NDA" } }),
+    ).toEqual({
+      template_id: templateId,
+      draft: {
+        title: "NDA",
+        message: { content: "" },
+        data_fields: [],
+        attachments: [],
+        dynamic_tables: [],
+        visible_parties: [],
+        parties: [],
+      },
+    });
+  });
+
+  it("requires a draft title, as the builder does", () => {
+    expect(() => prepare("action", "create_draft", { template_id: templateId, draft: {} })).toThrow(
+      /title/,
+    );
+  });
+
+  it("stores an empty relationship list for a Salesforce trigger that names none", () => {
+    expect(
+      prepare("trigger", "salesforce_opportunity_stage_changed", { stage_name: "Closed Won" }),
+    ).toEqual({ stage_name: "Closed Won", selected_relationships: [] });
+    expect(prepare("trigger", "salesforce_flow_executed", { object_type: "Account" })).toEqual({
+      object_type: "Account",
+      selected_relationships: [],
+    });
+  });
+
+  it("requires every key move_to_space reads, including a null parent", () => {
+    expect(() =>
+      prepare("action", "move_to_space", {
+        document_id: documentId,
+        workspace_reference: "Signed",
+      }),
+    ).toThrow(/target_workspace_reference/);
+  });
+
+  it("rejects duplicate labels within a transform_data action", () => {
+    const definition = { variable: documentId, label: "Email" };
+    expect(() =>
+      prepare("action", "transform_data", {
+        transform_type: "extract_email",
+        definitions: [definition, definition],
+      }),
+    ).toThrow(/labels must be unique/);
+  });
+
+  it("rejects a time scale on a month-boundary date calculation", () => {
+    expect(() =>
+      prepare("action", "transform_data", {
+        transform_type: "date_calculation",
+        definitions: [
+          {
+            variable: documentId,
+            label: "Month end",
+            operator: "last_day_of_month",
+            time_scale: "days",
+          },
+        ],
+      }),
+    ).toThrow(/Invalid config for transform_data/);
+  });
+
+  it("requires at least one assignee and a due date for a task", () => {
+    expect(() =>
+      prepare("action", "request_review", {
+        document_id: documentId,
+        title: "Review",
+        description: "",
+        assignees: [],
+        followers: [],
+        alerts: [],
+      }),
+    ).toThrow(/assignees[\s\S]*due_date|due_date[\s\S]*assignees/);
+  });
+
+  it("keeps extra Zenegy employee fields", () => {
+    const config = {
+      cpr: "1010101234",
+      email: "a@example.com",
+      name: "Ada",
+      address: "Main St 1",
+      city: "Aarhus",
+      postal_number: "8000",
+      salary_mode: "1",
+      kr_rate: 180,
+    };
+    expect(prepare("action", "zenegy_upsert_employee", config)).toEqual(config);
+  });
+
+  it("requires the Zenegy fields the builder asks for", () => {
+    expect(() =>
+      prepare("action", "zenegy_upsert_employee", { cpr: "1010101234", email: "a@example.com" }),
+    ).toThrow(/address/);
+  });
+
+  it("stores an empty relationship list for a Salesforce update that names none", () => {
+    const config = {
+      opportunity_id: "006xx0000012345",
+      properties: [{ name: "StageName", value: "Closed Won" }],
+    };
+    expect(prepare("action", "salesforce_update_opportunity", config)).toEqual({
+      ...config,
+      selected_relationships: [],
+    });
+    expect(
+      prepare("action", "salesforce_update_opportunity", {
+        ...config,
+        selected_relationships: ["Account"],
+      }),
+    ).toMatchObject({ selected_relationships: ["Account"] });
+  });
+
+  it("requires QuickBooks quantities and amounts as strings", () => {
+    expect(() =>
+      prepare("action", "quickbooks_create_invoice", {
+        customer_name: "ACME",
+        items: [
+          {
+            name: "Consulting",
+            type: "Service",
+            description: "Hours",
+            tax: "NON",
+            quantity: 10,
+            amount: "150.00",
+          },
+        ],
+      }),
+    ).toThrow(/quantity/);
+  });
+});
