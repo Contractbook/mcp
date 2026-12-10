@@ -6,17 +6,16 @@ import {
   automationUrl,
   checkListItemPlaceholders,
   configSchema,
-  errorResult,
+  configuredResult,
   formatAction,
   hasPlaceholders,
   inSequence,
-  jsonResult,
   listItemResolversInput,
   loadVariables,
   parseListItemResolvers,
   presentVariables,
-  reviewPlaceholders,
 } from "./automation-shared.js";
+import { errorResult, jsonResult } from "./shared.js";
 
 export const addAutomationActionConfig = {
   title: "Add Automation Action",
@@ -95,38 +94,29 @@ export function addAutomationActionHandler(client: ContractbookClient, appUrl: s
         });
       }
 
-      // The variables are only needed to check placeholders against.
       const available = hasPlaceholders(config)
         ? await loadVariables(client, args.automation_id, action.id)
         : undefined;
-      return jsonResult({
-        action: { ...formatAction(action), configured: true },
-        ...reviewPlaceholders(config, available),
-        next_step:
-          "Add the next action, or share url with the user: the automation runs only after they review and publish it there.",
-        url,
-      });
+      return configuredResult(appUrl, args.automation_id, action, config, available);
     } catch (error) {
       return errorResult(error);
     }
   };
 }
 
-/**
- * The response lists every action. Someone may have added one in the builder since the automation
- * was read, so the new action is the unseen one of this type, at the position asked for if several are.
- */
+// Someone may have added an action in the builder since the automation was read, so the new one
+// is the unseen action of this type, at the position asked for if there are several.
 function findAdded(
   before: AutomationAction[],
   after: AutomationAction[],
   type: string,
   order: number,
-): AutomationAction {
+): AutomationAction & { id: string } {
   const known = new Set(before.map((action) => action.id));
   const unseen = after.filter((action) => !known.has(action.id) && action.type === type);
   const added = unseen.find((action) => action.action_order === order) ?? unseen[0];
   if (!added?.id) {
     throw new Error("Contractbook did not return the new action");
   }
-  return added;
+  return { ...added, id: added.id };
 }

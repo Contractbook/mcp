@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ContractbookClient } from "../contractbook/client.js";
-import { errorResult, jsonResult } from "./automation-shared.js";
+import { errorResult, jsonResult } from "./shared.js";
 
 export const listFormsConfig = {
   title: "List Forms",

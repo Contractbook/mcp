@@ -28,37 +28,28 @@ export function summarizeStep(definition: StepDefinition) {
 
 const PLACEHOLDER_PATTERN = "\\{\\{ (?:list_item:";
 
-/**
- * Drops what a reader of the schema does not need: the long patterns that only restate a format or
- * spell out the placeholder syntax, and the integer bounds that only say "a safe integer".
- */
-function trimSchema(node: unknown): unknown {
-  if (Array.isArray(node)) {
-    return node.map(trimSchema);
-  }
-  if (node === null || typeof node !== "object") {
-    return node;
-  }
-  const { $schema: _dialect, ...schema } = node as Record<string, unknown>;
-  if (typeof schema.pattern === "string") {
-    if (schema.pattern.includes(PLACEHOLDER_PATTERN)) {
-      schema.description ??= schema.pattern.startsWith("^")
-        ? "A single variable placeholder"
-        : "Text with a variable placeholder in it";
-      delete schema.pattern;
-    } else if (schema.format !== undefined) {
-      delete schema.pattern;
-    }
-  }
-  if (schema.maximum === Number.MAX_SAFE_INTEGER) {
-    delete schema.maximum;
-  }
-  if (schema.minimum === Number.MIN_SAFE_INTEGER) {
-    delete schema.minimum;
-  }
-  for (const [key, value] of Object.entries(schema)) {
-    schema[key] = trimSchema(value);
-  }
+// The patterns that restate a format or spell out the placeholder syntax are a quarter of a schema's size.
+function configSchema(definition: StepDefinition) {
+  const { $schema: _dialect, ...schema } = z.toJSONSchema(definition.config, {
+    override: ({ jsonSchema }) => {
+      if (typeof jsonSchema.pattern === "string") {
+        if (jsonSchema.pattern.includes(PLACEHOLDER_PATTERN)) {
+          jsonSchema.description ??= jsonSchema.pattern.startsWith("^")
+            ? "A single variable placeholder"
+            : "Text with a variable placeholder in it";
+          delete jsonSchema.pattern;
+        } else if (jsonSchema.format !== undefined) {
+          delete jsonSchema.pattern;
+        }
+      }
+      if (jsonSchema.maximum === Number.MAX_SAFE_INTEGER) {
+        delete jsonSchema.maximum;
+      }
+      if (jsonSchema.minimum === Number.MIN_SAFE_INTEGER) {
+        delete jsonSchema.minimum;
+      }
+    },
+  });
   return schema;
 }
 
@@ -66,24 +57,13 @@ export function describeStep(kind: StepKind, definition: StepDefinition) {
   return {
     kind,
     ...summarizeStep(definition),
-    config_schema: trimSchema(z.toJSONSchema(definition.config)),
+    config_schema: configSchema(definition),
     config_example: definition.example,
     variables: definition.variables,
     notes: definition.notes,
   };
 }
 
-export class InvalidStepConfigError extends Error {
-  constructor(type: string, error: z.ZodError) {
-    super(
-      `Invalid config for ${type}:\n${z.prettifyError(error)}\n` +
-        `Call get_automation_step_types with types ["${type}"] for the config schema and an example.`,
-    );
-    this.name = "InvalidStepConfigError";
-  }
-}
-
-/** Checks a config against its step type and returns it in the shape the API stores. */
 export function prepareConfig(
   definition: StepDefinition,
   config: StepConfig,
@@ -91,7 +71,10 @@ export function prepareConfig(
 ): StepConfig {
   const result = definition.config.safeParse(config);
   if (!result.success) {
-    throw new InvalidStepConfigError(definition.type, result.error);
+    throw new Error(
+      `Invalid config for ${definition.type}:\n${z.prettifyError(result.error)}\n` +
+        `Call get_automation_step_types with types ["${definition.type}"] for the config schema and an example.`,
+    );
   }
   return definition.prepare ? definition.prepare(result.data, context) : result.data;
 }

@@ -15,13 +15,13 @@ import {
   createDocumentFromTemplateHandler,
 } from "./tools/create-document-from-template.js";
 import {
-  getDocumentContentConfig,
-  getDocumentContentHandler,
-} from "./tools/get-document-content.js";
-import {
   getAutomationStepTypesConfig,
   getAutomationStepTypesHandler,
 } from "./tools/get-automation-step-types.js";
+import {
+  getDocumentContentConfig,
+  getDocumentContentHandler,
+} from "./tools/get-document-content.js";
 import { getTemplateConfig, getTemplateHandler } from "./tools/get-template.js";
 import { listDocumentsConfig, listDocumentsHandler } from "./tools/list-documents.js";
 import { listFormsConfig, listFormsHandler } from "./tools/list-forms.js";

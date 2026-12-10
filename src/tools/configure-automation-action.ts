@@ -3,18 +3,15 @@ import { z } from "zod";
 import { findStep, prepareConfig } from "../automations/catalog.js";
 import type { ContractbookClient } from "../contractbook/client.js";
 import {
-  automationUrl,
   checkListItemPlaceholders,
   configSchema,
-  errorResult,
-  formatAction,
+  configuredResult,
   hasPlaceholders,
-  jsonResult,
   listItemResolversInput,
   loadVariables,
   parseListItemResolvers,
-  reviewPlaceholders,
 } from "./automation-shared.js";
+import { errorResult } from "./shared.js";
 
 export const configureAutomationActionConfig = {
   title: "Configure Automation Action",
@@ -47,8 +44,7 @@ export function configureAutomationActionHandler(client: ContractbookClient, app
   return async (args: ConfigureAutomationActionArgs) => {
     try {
       const resolvers = parseListItemResolvers(args.list_item_resolvers);
-      // The variables an action can use come from the steps before it, not from its own config,
-      // so they are fetched alongside the automation; they are only needed to check placeholders.
+      // An action's variables come from the steps before it, so they can be fetched alongside it.
       const variables = hasPlaceholders(args.config)
         ? loadVariables(client, args.automation_id, args.action_id)
         : undefined;
@@ -80,13 +76,7 @@ export function configureAutomationActionHandler(client: ContractbookClient, app
       });
       const action = response.actions?.find((item) => item.id === args.action_id) ?? current;
 
-      return jsonResult({
-        action: { ...formatAction(action), configured: true },
-        ...reviewPlaceholders(config, await variables),
-        next_step:
-          "Add the next action, or share url with the user: the automation runs only after they review and publish it there.",
-        url: automationUrl(appUrl, args.automation_id),
-      });
+      return configuredResult(appUrl, args.automation_id, action, config, await variables);
     } catch (error) {
       return errorResult(error);
     }

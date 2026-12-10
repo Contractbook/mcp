@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 import { findStep, prepareConfig, triggerTypes } from "../automations/catalog.js";
-import type { ContractbookClient } from "../contractbook/client.js";
-import { automationUrl, configSchema, errorResult, jsonResult } from "./automation-shared.js";
-import { errorMessage } from "./shared.js";
+import type { ContractbookClient, CreateAutomationTriggerRequest } from "../contractbook/client.js";
+import { automationUrl, configSchema } from "./automation-shared.js";
+import { errorMessage, errorResult, jsonResult } from "./shared.js";
 
 export const createAutomationConfig = {
   title: "Create Automation",
@@ -80,7 +80,7 @@ export function createAutomationHandler(client: ContractbookClient, appUrl: stri
 async function createTrigger(
   client: ContractbookClient,
   automationId: string,
-  trigger: Parameters<ContractbookClient["createAutomationTrigger"]>[1],
+  trigger: CreateAutomationTriggerRequest,
 ) {
   try {
     return await client.createAutomationTrigger(automationId, trigger);

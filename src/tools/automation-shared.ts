@@ -8,15 +8,12 @@ import type {
   AutomationVariable,
   ContractbookClient,
 } from "../contractbook/client.js";
-import { errorMessage } from "./shared.js";
+import { errorMessage, jsonResult, type ToolResult } from "./shared.js";
 
 export const configSchema = z.record(z.string(), z.unknown());
 
-/**
- * What the tools advertise for `list_item_resolvers`. The full shape is checked by
- * parseListItemResolvers instead: spelled out as a schema it would be a fifth of the tool list,
- * which every conversation pays for whether or not it touches automations.
- */
+// Prose instead of the full schema, which parseListItemResolvers checks: as a schema it would be
+// a fifth of the tool list, and every conversation pays for that list.
 export const listItemResolversInput = z
   .record(z.string(), z.record(z.string(), z.unknown()))
   .describe(
@@ -56,9 +53,7 @@ const listItemResolversSchema = z.record(
   ]),
 );
 
-export type ListItemResolvers = z.infer<typeof listItemResolversSchema>;
-
-export function parseListItemResolvers(input: unknown): ListItemResolvers | undefined {
+export function parseListItemResolvers(input: unknown) {
   if (input === undefined) {
     return undefined;
   }
@@ -71,12 +66,10 @@ export function parseListItemResolvers(input: unknown): ListItemResolvers | unde
 
 const queues = new Map<string, Promise<unknown>>();
 
-/**
- * Runs tasks that share a key one after another. A client may call a tool several times at once, and
- * steps that read an automation before changing it would otherwise all act on the same stale read.
- */
+// A client may call a tool several times at once, and steps that read an automation before
+// changing it would then all act on the same stale read.
 export function inSequence<Result>(key: string, task: () => Promise<Result>): Promise<Result> {
-  const result = (queues.get(key) ?? Promise.resolve()).then(task, task);
+  const result = (queues.get(key) ?? Promise.resolve()).then(task);
   const settled = result.catch(() => undefined);
   queues.set(key, settled);
   void settled.then(() => {
@@ -87,22 +80,8 @@ export function inSequence<Result>(key: string, task: () => Promise<Result>): Pr
   return result;
 }
 
-export function automationUrl(appUrl: string, automationId: string | undefined) {
-  return automationId ? `${appUrl}/automations-hub#automation-builder=${automationId}` : undefined;
-}
-
-// A type alias, not an interface: the SDK's result type has an index signature.
-export type ToolResult = {
-  isError?: boolean;
-  content: { type: "text"; text: string }[];
-};
-
-export function jsonResult(value: unknown): ToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(value) }] };
-}
-
-export function errorResult(error: unknown): ToolResult {
-  return { isError: true, content: [{ type: "text", text: errorMessage(error) }] };
+export function automationUrl(appUrl: string, automationId: string) {
+  return `${appUrl}/automations-hub#automation-builder=${automationId}`;
 }
 
 export function formatAction(action: AutomationAction) {
@@ -131,7 +110,6 @@ interface List {
   fields: Field[];
 }
 
-/** The values one earlier step offers to an action. */
 export interface StepVariables {
   step_id?: string;
   step?: string;
@@ -184,17 +162,14 @@ function stepVariables(envelope: AutomationStepVariables): StepVariables {
 
 export type AvailableVariables = StepVariables[] | { error: string };
 
-/**
- * The variables an action can use. By the time this runs the action is already saved,
- * so a failure is reported in the result, not thrown.
- */
+// By the time this runs the action is saved, so a failure is reported in the result, not thrown.
 export async function loadVariables(
   client: ContractbookClient,
   automationId: string,
-  actionId: string | undefined,
+  actionId: string,
 ): Promise<AvailableVariables> {
   try {
-    const response = await client.getAutomationVariables(automationId, actionId ?? "");
+    const response = await client.getAutomationVariables(automationId, actionId);
     return (response.variables ?? []).map(stepVariables);
   } catch (error) {
     return { error: `Could not load the available variables: ${errorMessage(error)}` };
@@ -218,7 +193,6 @@ function presentStep(step: StepVariables) {
     if (parts && parts.stepId === step.step_id && !parts.resolverId) {
       (groups[parts.entity] ??= []).push({ ...rest, field: parts.field });
     } else {
-      // Not in the usual form, so it is passed on whole instead of being taken apart.
       other.push({ placeholder, ...rest });
     }
   }
@@ -235,15 +209,12 @@ function presentStep(step: StepVariables) {
         ...list,
       })),
     }),
-    // A table is used whole, by its source, as the source of a dynamic table.
     ...(step.tables.length > 0 && { tables: step.tables }),
   };
 }
 
-/**
- * Lists each field once under its step and group and states the placeholder form once.
- * Spelling out every placeholder made this several times larger, and it is sent with every added action.
- */
+// Each field is listed once and the placeholder form stated once: spelling out every placeholder
+// made this several times larger, and it is sent with every added action.
 export function presentVariables(available: AvailableVariables) {
   if (!Array.isArray(available)) {
     return available;
@@ -275,7 +246,6 @@ function placeholdersIn(config: StepConfig): string[] {
 
 const OPENED_PLACEHOLDER = /\{\{(?:(?!\}\}).)*(?:\}\})?/gs;
 
-/** What is left of `{{ ... }}` once the well-formed placeholders are taken out: the API sends it as literal text. */
 function malformedPlaceholdersIn(config: StepConfig): string[] {
   const found = stringsIn(config).flatMap(
     (text) => text.replace(placeholderPattern, "").match(OPENED_PLACEHOLDER) ?? [],
@@ -287,10 +257,7 @@ export function hasPlaceholders(config: StepConfig): boolean {
   return placeholdersIn(config).length > 0;
 }
 
-/**
- * A list placeholder whose resolver is missing resolves to an empty value without any error,
- * so it is rejected before anything is saved.
- */
+// A list placeholder without its resolver resolves to an empty value with no error at run time.
 export function checkListItemPlaceholders(
   config: StepConfig,
   resolvers: Record<string, { list_items_id?: unknown }>,
@@ -312,7 +279,6 @@ export function checkListItemPlaceholders(
   }
 }
 
-/** Placeholders in a config that are not among the variables the API reports for the action. */
 function findUnverifiedPlaceholders(config: StepConfig, available: StepVariables[]): string[] {
   const known = new Set(
     available.flatMap((step) => step.variables.map((item) => item.placeholder)),
@@ -334,11 +300,8 @@ function findUnverifiedPlaceholders(config: StepConfig, available: StepVariables
 
 const DATA_FIELDS = "document.data_fields";
 
-/**
- * The steps whose variables are worth showing next to the unverified placeholders: every step when a
- * placeholder names none of them, and otherwise the steps named. A data field of a step that lists
- * no data fields at all (its documents are not tied to one template) has nothing to be compared with.
- */
+// Every step when a placeholder names none of them, otherwise the steps named. A data field of a
+// step that lists none (its documents are not tied to one template) has nothing to be compared with.
 function stepsToReview(unverified: string[], available: StepVariables[]): StepVariables[] {
   const stepIds = new Set<string>();
   for (const candidate of unverified) {
@@ -387,11 +350,7 @@ function reviewAgainst(config: StepConfig, available: AvailableVariables | undef
   };
 }
 
-/**
- * What a result says about the placeholders of a saved config: nothing when they all check out.
- * `available` is undefined when the config has no placeholders and the variables were not loaded.
- */
-export function reviewPlaceholders(config: StepConfig, available: AvailableVariables | undefined) {
+function reviewPlaceholders(config: StepConfig, available: AvailableVariables | undefined) {
   const malformed = malformedPlaceholdersIn(config);
   return {
     ...(malformed.length > 0 && {
@@ -400,4 +359,21 @@ export function reviewPlaceholders(config: StepConfig, available: AvailableVaria
     }),
     ...reviewAgainst(config, available),
   };
+}
+
+export function configuredResult(
+  appUrl: string,
+  automationId: string,
+  action: AutomationAction,
+  config: StepConfig,
+  available: AvailableVariables | undefined,
+): ToolResult {
+  return jsonResult({
+    action: { ...formatAction(action), configured: true },
+    ...reviewPlaceholders(config, available),
+    next_step:
+      "Add the next action, or share url with the user: the automation runs only after they review and publish it there. " +
+      "When sharing it, name every address and URL outside their company that the automation sends documents or data to.",
+    url: automationUrl(appUrl, automationId),
+  });
 }

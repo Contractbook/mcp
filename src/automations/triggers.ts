@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 
 import { z } from "zod";
 
-import { documentScope, documentVariables, draftScope, type StepDefinition } from "./common.js";
+import {
+  documentScope,
+  documentVariables,
+  draftScope,
+  selectedRelationships,
+  type StepDefinition,
+  variableLabel,
+} from "./common.js";
 
 const taskTypes = [
   "any",
@@ -31,13 +38,9 @@ const taskVariables =
   documentVariables;
 
 const webhookVariable = z.strictObject({
-  label: z
-    .string()
-    .min(1)
-    .regex(/^[^{}:]+$/, "must not contain {, } or :")
-    .describe(
-      "Variable name, unique within the trigger; becomes `{{ <trigger_id>:webhook:<label> }}`",
-    ),
+  label: variableLabel.describe(
+    "Variable name, unique within the trigger; becomes `{{ <trigger_id>:webhook:<label> }}`",
+  ),
   field_path: z
     .string()
     .regex(/^[\w-]+(?:\.[\w-]+|\[\d+\])*$/)
@@ -54,13 +57,6 @@ const salesforceObjectTypes = [
   "Quote",
   "SBQQ__Quote__c",
 ] as const;
-
-export const selectedRelationships = z
-  .array(z.string())
-  .optional()
-  .describe(
-    "API names of related Salesforce objects to load as variables, e.g. Owner, Account, RecordType, Contacts or a custom reference field; none by default",
-  );
 
 const crmVariables =
   "the record's own fields and its related records, loaded from the CRM; read them from add_automation_action";

@@ -64,11 +64,26 @@ export const withPlaceholder = z
   .string()
   .regex(new RegExp(PLACEHOLDER), "must contain a variable placeholder");
 
-export const uuidOrPlaceholder = z.union([z.uuid(), placeholder]);
+export const emailOrPlaceholder = z.union([z.email(), placeholder]);
 
-export const documentId = uuidOrPlaceholder.describe(
-  "Document to act on: a document ID, or more often a placeholder such as the trigger's `document:id`",
-);
+// A label is the last part of a placeholder, so it cannot hold what delimits one.
+export const variableLabel = z
+  .string()
+  .min(1)
+  .regex(/^[^{}:]+$/, "must not contain {, } or :");
+
+export const documentId = z
+  .union([z.uuid(), placeholder])
+  .describe(
+    "Document to act on: a document ID, or more often a placeholder such as the trigger's `document:id`",
+  );
+
+export const selectedRelationships = z
+  .array(z.string())
+  .optional()
+  .describe(
+    "API names of related Salesforce objects to load as variables, e.g. Owner, Account, RecordType, Contacts or a custom reference field; none by default",
+  );
 
 const templateId = z.uuid().describe("Template ID (UUID, not a slug), from list_templates");
 

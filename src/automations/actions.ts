@@ -6,14 +6,16 @@ import { dataFieldTypes, signatureVerificationMethods } from "../tools/shared.js
 import {
   documentId,
   documentVariables,
+  emailOrPlaceholder,
   placeholder,
+  selectedRelationships,
   type StepConfig,
   type StepDefinition,
   template,
+  variableLabel,
   withPlaceholder,
 } from "./common.js";
 import { comparisonShape, conditionGroup } from "./conditions.js";
-import { selectedRelationships } from "./triggers.js";
 
 const timeScales = ["hours", "days", "weeks", "months", "years"] as const;
 
@@ -61,9 +63,7 @@ const alert = z.discriminatedUnion("type", [
 ]);
 
 const participant = z.strictObject({
-  email: z
-    .union([z.email(), placeholder])
-    .describe("One email address, or a placeholder that resolves to one"),
+  email: emailOrPlaceholder.describe("One email address, or a placeholder that resolves to one"),
 });
 
 const taskShape = {
@@ -108,13 +108,9 @@ const taskNotes = [
 
 // Data transformations
 
-const label = z
-  .string()
-  .min(1)
-  .regex(/^[^{}:]+$/, "must not contain {, } or :")
-  .describe(
-    "Name of the resulting variable, unique within the action; it becomes `{{ <action_id>:<transform_type>:<label> }}`",
-  );
+const label = variableLabel.describe(
+  "Name of the resulting variable, unique within the action; it becomes `{{ <action_id>:<transform_type>:<label> }}`",
+);
 
 const input = placeholder.describe("The variable to transform");
 
@@ -239,8 +235,6 @@ const transformData = z.discriminatedUnion("transform_type", [
 ]);
 
 // Document actions
-
-const emailOrPlaceholder = z.union([z.email(), placeholder]);
 
 const urlOrPlaceholder = z.union([z.url(), placeholder]);
 

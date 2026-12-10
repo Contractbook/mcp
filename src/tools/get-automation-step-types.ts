@@ -9,9 +9,8 @@ import {
   triggers,
   triggerTypes,
 } from "../automations/catalog.js";
-import { errorResult, jsonResult } from "./automation-shared.js";
+import { errorResult, jsonResult } from "./shared.js";
 
-/** A full description runs to several thousand characters, so they are not handed out wholesale. */
 const MAX_TYPES = 5;
 
 export const getAutomationStepTypesConfig = {
