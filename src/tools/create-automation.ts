@@ -68,7 +68,7 @@ export function createAutomationHandler(client: ContractbookClient, appUrl: stri
         },
         next_step:
           "Add the actions in order with add_automation_action; its response lists the values each action can use as placeholders. " +
-          "The automation stays unpublished until the user publishes it at url.",
+          "The automation stays unpublished until the user publishes it at automation.url.",
       });
     } catch (error) {
       return errorResult(error);

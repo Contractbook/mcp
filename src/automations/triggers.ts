@@ -233,7 +233,10 @@ export const triggers: StepDefinition[] = [
       object_type: z.enum(["deal", "company"]).describe("HubSpot record the card is shown on"),
     }),
     example: { object_type: "deal" },
-    variables: "`deal` or `company` with its owner, company and contacts: " + crmVariables,
+    variables:
+      "for a deal `deal`, `deal_owner`, `deal_company` and the `deal_contact` list; " +
+      "for a company `company`, `company_owner` and the `company_deal` and `company_contact` lists: " +
+      crmVariables,
   },
   {
     type: "pipedrive_deal_stage_changed",
@@ -259,7 +262,9 @@ export const triggers: StepDefinition[] = [
     example: { stage_name: "Closed Won", selected_relationships: ["Owner", "Account"] },
     // The builder treats the step as unfinished when the list is absent.
     prepare: (config) => ({ selected_relationships: [], ...config }),
-    variables: "`Opportunity` and one group per selected relationship: " + crmVariables,
+    variables:
+      "`Opportunity` and a group per selected relationship, e.g. `OpportunityOwner`, `OpportunityAccount`, `OpportunityContact`, `RecordType`: " +
+      crmVariables,
   },
   {
     type: "salesforce_flow_executed",
@@ -277,7 +282,7 @@ export const triggers: StepDefinition[] = [
     // The builder treats the step as unfinished when the list is absent.
     prepare: (config) => ({ selected_relationships: [], ...config }),
     variables:
-      "a group named after the object type, one per selected relationship, and the `selected_file` list: " +
+      "the record's own group, a group per selected relationship and the `selected_file` list, under the names add_automation_action reports: " +
       crmVariables,
     notes: ["To restrict by record_type_ids, also include RecordType in selected_relationships."],
   },

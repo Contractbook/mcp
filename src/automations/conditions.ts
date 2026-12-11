@@ -60,7 +60,6 @@ interface Comparison {
   arguments: string[];
 }
 
-/** Publishing accepts operator and argument mismatches that then fail every run, so reject them here. */
 export function checkComparison(value: Comparison, context: z.RefinementCtx): void {
   const expected = expectedArguments(value.variable_type, value.operator);
   if (expected === undefined) {

@@ -18,7 +18,8 @@ export const configureAutomationActionConfig = {
   description:
     "Sets the config of an action in an unpublished automation, replacing any config it already has. " +
     "Use it after add_automation_action to configure the new action with the variables that call reported, " +
-    "or to correct an action configured earlier.",
+    "or to correct an action configured earlier. " +
+    "Later actions that use this action's variables are not checked again, so review them after changing what it produces.",
   inputSchema: z.object({
     automation_id: z.uuid().describe("Automation ID"),
     action_id: z.uuid().describe("Action ID, from add_automation_action"),

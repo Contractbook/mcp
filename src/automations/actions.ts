@@ -305,7 +305,10 @@ const dynamicTable = z.strictObject({
       filter_by: z.string().describe("Property of the source to filter rows on"),
       property_type: comparisonShape.variable_type,
       operator: comparisonShape.operator,
-      arguments: comparisonShape.arguments,
+      arguments: comparisonShape.arguments.describe(
+        "One literal value to compare with; placeholders are not resolved here. " +
+          "Empty for is_true, is_false, is_empty and is_not_empty",
+      ),
     })
     .optional()
     .describe("Only include the rows that match"),

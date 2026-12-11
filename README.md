@@ -37,8 +37,9 @@ The server is launched by an MCP client, not run standalone. Environment variabl
 | `CONTRACTBOOK_BASE_URL` | no       | `https://api.contractbook.com` |
 | `CONTRACTBOOK_APP_URL`  | no       | `https://app.contractbook.com` |
 
-`CONTRACTBOOK_APP_URL` is the web-app host used to build document links returned
-by the tools.
+`CONTRACTBOOK_BASE_URL` is the API host the tools call. `CONTRACTBOOK_APP_URL`
+is the web-app host used to build the document and automation links returned by
+the tools.
 
 The `setup` command writes this entry:
 
@@ -77,24 +78,37 @@ opens the draft in the web app for review.
 ### Automations
 
 Automations are built in steps: `create_automation` with a trigger, then
-`add_automation_action` for each action, in the order they should run. Step
-configs are checked against the schemas in `src/automations/` before they are
-saved, and `get_automation_step_types` serves those schemas to the client.
+`add_automation_action` for each action, in the order they should run. An
+action can be added without a config, to read the variables it can use, and
+then be given one with `configure_automation_action`. Step configs are checked
+against the schemas in `src/automations/` before they are saved, and
+`get_automation_step_types` serves those schemas to the client.
 
-Automations are created unpublished and nothing here publishes them. Every
-response carries a url that opens the automation in the builder, where the user
-reviews and publishes it. Contractbook checks an automation fully only at that
-point, so a config these tools accept can still be turned down on publish.
+Automations are created unpublished and nothing here publishes them. The
+responses of `create_automation` and of a configured action carry a url that
+opens the automation in the builder, where the user reviews and publishes it.
+Contractbook checks an automation fully only at that point, so a config these
+tools accept can still be turned down on publish. Nothing here deletes an
+automation or an action either; that is done in the builder.
 
 The schemas follow what the web app's builder accepts, not only what the API
 runs: the builder marks a step it cannot validate as unfinished and will not
 publish the automation. Condition groups are therefore flat (the API also runs
 nested ones, the builder cannot show them).
 
+The schemas are written by hand from three places, and a step that changes
+there has to be changed here too, since no test compares them: the API's
+trigger and action modules (`lib/contractbook_domain/automation/trigger/` and
+`action/`), and the step forms of the web app's automation builder. The
+`create_draft_from_form` action is left out on purpose: the builder's step
+picker does not offer it either, and it is created by the "connect template and
+form" flow in Forms.
+
 The API key's company needs access to the automation builder, and steps for
 HubSpot, Pipedrive, Salesforce, Slack, QuickBooks and Zenegy need that
 integration connected in Contractbook. The webhook trigger needs webhooks
-enabled for automations on the company's plan.
+enabled for automations on the company's plan. `list_forms` needs the key's
+user to be a company admin with Forms enabled.
 
 ## Testing
 

@@ -23,7 +23,7 @@ export const listItemResolversInput = z
       'An entry is one of: {"type":"index","list_items_id":"<list>","index":1} (the item at that position, from 1), ' +
       '{"type":"all","list_items_id":"<list>"} (every item, joined with a comma), or ' +
       '{"type":"custom","list_items_id":"<list>","filter_by":"<field>","variable_type":"text","operator":"is_equal_to","arguments":["<value>"]} ' +
-      "(the first item that matches; variable types and operators as in only_continue_if).",
+      "(the first item that matches; variable_type is text, number, date, datetime, time or boolean, with the operators only_continue_if has for it).",
   );
 
 const listItemsId = z.string().min(1);
