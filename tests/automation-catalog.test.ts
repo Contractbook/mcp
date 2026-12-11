@@ -8,10 +8,9 @@ import {
   triggers,
 } from "../src/automations/catalog.js";
 import type { StepConfig } from "../src/automations/common.js";
+import { templateId, triggerId } from "./helpers/automation-fixtures.js";
 
 const context = { apiBaseUrl: "https://api.test" };
-const triggerId = "6fac9b82-cda1-4764-ac22-948acc399d00";
-const templateId = "1e013958-867e-43fb-8210-c98ab139beb6";
 
 function prepare(kind: "trigger" | "action", type: string, config: StepConfig) {
   return prepareConfig(findStep(kind, type)!, config, context);

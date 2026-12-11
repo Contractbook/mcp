@@ -68,6 +68,9 @@ describe("configureAutomationActionHandler", () => {
 
     expect(result.isError).toBeUndefined();
     expect(savedBody(requests)).toEqual({ config });
+    expect(requests.find((request) => request.method === "PATCH")?.headers["content-type"]).toBe(
+      "application/json",
+    );
     expect(unused).toHaveLength(0);
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.action).toEqual({
@@ -162,6 +165,66 @@ describe("configureAutomationActionHandler", () => {
 
     expect(result.isError).toBeUndefined();
     expect(requests.map((request) => request.method)).toEqual(["GET", "PATCH"]);
+    // A failed load is reported here, so this is what shows an attempt was made.
+    expect(JSON.parse(result.content[0].text).available_variables).toBeUndefined();
+  });
+
+  it("accepts a resolver that picks a list item by one of its fields", async () => {
+    const config = {
+      channel_or_user_id: "C024BE91L",
+      message: `Sent to {{ list_item:${resolverId}:${triggerId}:document.party:email }}`,
+    };
+    const resolvers = {
+      [resolverId]: {
+        type: "custom" as const,
+        list_items_id: "document.party",
+        filter_by: "name",
+        variable_type: "text" as const,
+        operator: "is_equal_to",
+        arguments: ["Acme"],
+      },
+    };
+    const { fetchImpl, requests } = fakeFetch(
+      routes({ type: "slack_send_message" }, { config, list_item_resolvers: resolvers }),
+      anyOrder,
+    );
+    const handler = configureAutomationActionHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({
+      automation_id: automationId,
+      action_id: firstActionId,
+      config,
+      list_item_resolvers: resolvers,
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(savedBody(requests).list_item_resolvers).toEqual(resolvers);
+    expect(JSON.parse(result.content[0].text).unverified_placeholders).toBeUndefined();
+  });
+
+  it("rejects a resolver that filters on a type list items cannot be compared as", async () => {
+    const { fetchImpl, requests } = fakeFetch([]);
+    const handler = configureAutomationActionHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({
+      automation_id: automationId,
+      action_id: firstActionId,
+      config: {},
+      list_item_resolvers: {
+        [resolverId]: {
+          type: "custom",
+          list_items_id: "document.party",
+          filter_by: "type",
+          variable_type: "select",
+          operator: "is_equal_to",
+          arguments: ["company"],
+        },
+      },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Invalid list_item_resolvers");
+    expect(requests).toHaveLength(0);
   });
 
   it("rejects malformed list item resolvers before calling the API", async () => {

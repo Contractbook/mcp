@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { createAutomationConfig, createAutomationHandler } from "../src/tools/create-automation.js";
+import { automationId, templateId, triggerId } from "./helpers/automation-fixtures.js";
 import { fakeFetch } from "./helpers/fake-fetch.js";
 import { makeClient } from "./helpers/make-client.js";
 
 const appUrl = "https://app.test";
-const automationId = "0b9c5c0a-6b1d-4d55-9d0f-0d6a3f0f6a11";
-const triggerId = "6fac9b82-cda1-4764-ac22-948acc399d00";
-const templateId = "1e013958-867e-43fb-8210-c98ab139beb6";
 
 const trigger = {
   type: "contract_signed",
@@ -60,6 +58,8 @@ describe("createAutomationHandler", () => {
     expect(JSON.parse(requests[0].body as string)).toEqual({ name: "Signed NDAs" });
     expect(JSON.parse(requests[1].body as string)).toEqual(trigger);
     expect(requests[1].headers.authorization).toBe("Bearer test-key");
+    expect(requests[0].headers["content-type"]).toBe("application/json");
+    expect(requests[1].headers["content-type"]).toBe("application/json");
 
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.automation).toEqual({

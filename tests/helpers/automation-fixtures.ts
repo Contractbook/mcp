@@ -3,6 +3,7 @@ export const triggerId = "6fac9b82-cda1-4764-ac22-948acc399d00";
 export const firstActionId = "3f1e0b55-2f0b-4c59-8c9f-5a1c66b1a001";
 export const newActionId = "9a4d7b1e-88c1-4f0a-a2f4-2d6f1c7e5b02";
 export const resolverId = "c2b6a1f0-5d0e-4a8b-9b61-0e8f4d2a7c03";
+export const templateId = "1e013958-867e-43fb-8210-c98ab139beb6";
 
 export const documentIdPlaceholder = `{{ ${triggerId}:document:id }}`;
 
