@@ -82,6 +82,11 @@ export function fakeFetch(
       });
     }
 
+    // The API answers 204 with neither a body nor a content type.
+    if (route.status === 204) {
+      return new Response(null, { status: 204 });
+    }
+
     const contentType = route.contentType ?? "application/json";
     const body =
       route.body ??

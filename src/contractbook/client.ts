@@ -246,6 +246,91 @@ export interface CreateDocumentResponse {
 
 export type GetDocumentResponse = CreateDocumentResponse;
 
+export interface Form {
+  id: string;
+  title: string;
+  slug?: string;
+  company?: { id: string; name: string } | null;
+  categories?: string[];
+}
+
+export interface ListFormsResponse {
+  questionnaires?: Form[];
+}
+
+export interface AutomationTrigger {
+  id?: string;
+  automation_id?: string;
+  type?: string;
+  name?: string | null;
+  config?: Record<string, unknown>;
+}
+
+export interface AutomationAction {
+  id?: string;
+  automation_id?: string;
+  type?: string;
+  action_order?: number;
+  name?: string | null;
+  config?: Record<string, unknown>;
+  list_item_resolvers?: Record<string, unknown>;
+}
+
+export interface Automation {
+  id?: string;
+  name?: string;
+  published?: boolean;
+  trigger?: AutomationTrigger | null;
+  actions?: AutomationAction[];
+}
+
+export interface AutomationActionsResponse {
+  actions?: AutomationAction[];
+}
+
+export interface AutomationVariable {
+  id?: string;
+  type?: string;
+  label?: string | null;
+  placeholder?: string;
+  source?: string;
+  options?: { id?: string; value?: string; label?: string | null }[];
+  properties?: { id?: string; type?: string; label?: string | null }[];
+  variables?: AutomationVariable[];
+}
+
+export interface AutomationStepVariables {
+  id?: string;
+  entity?: string;
+  type?: string;
+  name?: string | null;
+  variables?: AutomationVariable[];
+}
+
+export interface AutomationVariablesResponse {
+  variables?: AutomationStepVariables[];
+}
+
+export interface CreateAutomationTriggerRequest {
+  type: string;
+  name?: string;
+  config: Record<string, unknown>;
+}
+
+export interface CreateAutomationActionRequest {
+  type: string;
+  action_order: number;
+  name?: string;
+  config?: Record<string, unknown>;
+  list_item_resolvers?: Record<string, unknown>;
+}
+
+export interface UpdateAutomationActionRequest {
+  name?: string;
+  config?: Record<string, unknown>;
+  list_item_resolvers?: Record<string, unknown>;
+}
+
 export class ContractbookClient extends HttpClient {
   async listDocuments(params: Record<string, string | string[]>): Promise<ListDocumentsResponse> {
     const response = await this.request<ListDocumentsResponse>({
@@ -311,6 +396,88 @@ export class ContractbookClient extends HttpClient {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+    });
+    return response.data;
+  }
+
+  /** Forms the user can build automations on; the API calls them questionnaires. */
+  async listForms(): Promise<ListFormsResponse> {
+    const response = await this.request<ListFormsResponse>({
+      url: "drafter/automations/questionnaires",
+      method: "GET",
+    });
+    return response.data;
+  }
+
+  async getAutomation(id: string): Promise<Automation> {
+    const response = await this.request<Automation>({
+      url: `automations/${id}`,
+      method: "GET",
+    });
+    return response.data;
+  }
+
+  async createAutomation(name: string): Promise<Automation> {
+    const response = await this.request<Automation>({
+      url: "automations",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    return response.data;
+  }
+
+  async deleteAutomation(id: string): Promise<void> {
+    await this.request({ url: `automations/${id}`, method: "DELETE" });
+  }
+
+  async createAutomationTrigger(
+    automationId: string,
+    body: CreateAutomationTriggerRequest,
+  ): Promise<AutomationTrigger> {
+    const response = await this.request<AutomationTrigger>({
+      url: `automations/${automationId}/triggers`,
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return response.data;
+  }
+
+  async createAutomationAction(
+    automationId: string,
+    body: CreateAutomationActionRequest,
+  ): Promise<AutomationActionsResponse> {
+    const response = await this.request<AutomationActionsResponse>({
+      url: `automations/${automationId}/actions`,
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return response.data;
+  }
+
+  async updateAutomationAction(
+    automationId: string,
+    actionId: string,
+    body: UpdateAutomationActionRequest,
+  ): Promise<AutomationActionsResponse> {
+    const response = await this.request<AutomationActionsResponse>({
+      url: `automations/${automationId}/actions/${actionId}`,
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return response.data;
+  }
+
+  async getAutomationVariables(
+    automationId: string,
+    actionId: string,
+  ): Promise<AutomationVariablesResponse> {
+    const response = await this.request<AutomationVariablesResponse>({
+      url: `automations/${automationId}/variables/${actionId}`,
+      method: "GET",
     });
     return response.data;
   }
