@@ -74,7 +74,7 @@ export class HttpClient {
     const contentType = response.headers.get("content-type") ?? "";
     const text = await response.text();
     let data: unknown = text;
-    if (contentType.includes("application/json")) {
+    if (response.status !== 204 && contentType.includes("application/json")) {
       try {
         data = JSON.parse(text);
       } catch (error) {

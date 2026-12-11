@@ -131,6 +131,7 @@ describe("createAutomationHandler", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("HTTP 500");
+    expect(result.content[0].text).not.toContain("left without a trigger");
     expect(unused).toHaveLength(0);
   });
 

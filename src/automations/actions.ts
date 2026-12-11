@@ -242,7 +242,16 @@ const transformData = z.discriminatedUnion("transform_type", [
 
 // Document actions
 
-const urlOrPlaceholder = z.union([z.url(), placeholder]);
+// The API's own check on publish, which the builder's looser one also lets through.
+const fileUrl =
+  /^https?:\/\/.(www\.)?[-a-zA-Z0-9@:%._+~#=]{2,256}\.[a-z]{2,6}\b[-a-zA-Z0-9@:%_+.~#?&/\\=()]*$/i;
+
+const urlOrPlaceholder = z.union([
+  z.string().regex(fileUrl, "must be a full http or https URL"),
+  placeholder,
+]);
+
+const normalized = (email: string) => email.trim().toLowerCase();
 
 const assignedDataFields = z
   .array(
@@ -322,7 +331,9 @@ const dynamicTable = z.strictObject({
 });
 
 const draft = z.strictObject({
-  title: template.min(1).describe("Draft title, e.g. the template's title plus a placeholder"),
+  title: template
+    .regex(/\S/, "must not be blank")
+    .describe("Draft title, e.g. the template's title plus a placeholder"),
   message: z
     .strictObject({ content: template })
     .optional()
@@ -337,6 +348,10 @@ const draft = z.strictObject({
     ),
   parties: z
     .array(party)
+    .refine((parties) => {
+      const emails = parties.flatMap((item) => item.signees.map(({ email }) => normalized(email)));
+      return new Set(emails).size === emails.length;
+    }, "a signee email must not be used twice, also not in another party")
     .optional()
     .describe("Parties and their signees; the template's own parties are not carried over"),
   data_fields: z
@@ -356,6 +371,10 @@ const draft = z.strictObject({
     ),
   attachments: z
     .array(z.strictObject({ source: urlOrPlaceholder.describe("File URL, or a placeholder") }))
+    .refine(
+      (files) => new Set(files.map((file) => file.source)).size === files.length,
+      "a file must not be attached twice",
+    )
     .optional()
     .describe("Files attached in addition to the template's attachments"),
   dynamic_tables: z

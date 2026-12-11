@@ -89,7 +89,8 @@ export function fakeFetch(
         ? JSON.stringify(route.response)
         : (route.response as string));
 
-    return new Response(body, {
+    // A response without content cannot be built with a body, not even an empty one.
+    return new Response(route.status === 204 ? null : body, {
       status: route.status ?? 200,
       headers: { "content-type": contentType },
     });

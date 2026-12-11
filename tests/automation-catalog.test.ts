@@ -238,9 +238,12 @@ describe("action configs", () => {
       draft: {
         title: "NDA",
         signing_order_mode: mode,
-        parties: orders.map((party) => ({
+        parties: orders.map((party, partyIndex) => ({
           type: "company",
-          signees: party.map((order, index) => ({ email: `s${index}@example.com`, order })),
+          signees: party.map((order, index) => ({
+            email: `s${partyIndex}-${index}@example.com`,
+            order,
+          })),
         })),
       },
     }).draft as { signing_order_mode?: string; parties: { order?: number }[] };
@@ -312,6 +315,41 @@ describe("action configs", () => {
     expect(() => prepare("action", "create_draft", { template_id: templateId, draft: {} })).toThrow(
       /title/,
     );
+  });
+
+  const draftOf = (draft: Record<string, unknown>) => () =>
+    prepare("action", "create_draft", {
+      template_id: templateId,
+      draft: { title: "NDA", ...draft },
+    });
+
+  it("rejects a draft title of spaces only, which the builder cannot publish", () => {
+    expect(draftOf({ title: " " })).toThrow(/title/);
+  });
+
+  it("rejects a signee email used twice, also across parties and in another case", () => {
+    const partyOf = (email: string) => ({ type: "company", signees: [{ email }] });
+
+    expect(
+      draftOf({ parties: [partyOf("ana@example.com"), partyOf("ben@example.com")] }),
+    ).not.toThrow();
+    expect(draftOf({ parties: [partyOf("ana@example.com"), partyOf("Ana@Example.com")] })).toThrow(
+      /must not be used twice/,
+    );
+  });
+
+  it.each([
+    ["another scheme", "ftp://example.com/terms.pdf"],
+    ["a host without a domain", "http://localhost/terms.pdf"],
+  ])("rejects an attachment URL with %s, which fails the publish check", (_, source) => {
+    expect(draftOf({ attachments: [{ source: "https://example.com/terms.pdf" }] })).not.toThrow();
+    expect(draftOf({ attachments: [{ source }] })).toThrow(/attachments\[0\]\.source/);
+  });
+
+  it("rejects the same attachment twice", () => {
+    const source = "https://example.com/terms.pdf";
+
+    expect(draftOf({ attachments: [{ source }, { source }] })).toThrow(/attached twice/);
   });
 
   it("stores an empty relationship list for a Salesforce trigger that names none", () => {
