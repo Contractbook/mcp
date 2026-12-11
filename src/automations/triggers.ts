@@ -30,7 +30,11 @@ const taskType = z
 
 const definitionId = z
   .union([z.literal("ANY_DEFINITION"), z.uuid()])
-  .describe("Data field definition ID, or ANY_DEFINITION for every data field");
+  .describe(
+    "ANY_DEFINITION for every data field, or a data field definition ID. " +
+      "That is not the data field id get_template returns, and no tool here lists definition IDs: a wrong ID is saved and published and never fires. " +
+      "Unless the user gives the definition ID, use ANY_DEFINITION and narrow by the data field's name with an only_continue_if action",
+  );
 
 const taskVariables =
   "`task` (id, title, description, type, due_date), the `task.assignee` and `task.follower` lists " +

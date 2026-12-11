@@ -232,8 +232,8 @@ describe("action configs", () => {
     ]);
   });
 
-  function signeeOrders(mode: string, orders: (number | undefined)[][]) {
-    const config = prepare("action", "create_draft", {
+  function draftWithSignees(mode: string | undefined, orders: (number | undefined)[][]) {
+    return prepare("action", "create_draft", {
       template_id: templateId,
       draft: {
         title: "NDA",
@@ -243,8 +243,11 @@ describe("action configs", () => {
           signees: party.map((order, index) => ({ email: `s${index}@example.com`, order })),
         })),
       },
-    });
-    return (config.draft as { parties: { order?: number }[] }).parties.map((item) => item.order);
+    }).draft as { signing_order_mode?: string; parties: { order?: number }[] };
+  }
+
+  function signeeOrders(mode: string | undefined, orders: (number | undefined)[][]) {
+    return draftWithSignees(mode, orders).parties.map((item) => item.order);
   }
 
   it("numbers signees across parties when a strict order is not spelled out", () => {
@@ -272,6 +275,20 @@ describe("action configs", () => {
 
   it("stores no positions when signing in any order", () => {
     expect(signeeOrders("random", [[0], [1]])).toEqual([undefined, undefined]);
+  });
+
+  it("saves a strict order when positions are given without a mode", () => {
+    const draft = draftWithSignees(undefined, [[1], [0]]);
+
+    expect(draft.signing_order_mode).toBe("strict");
+    expect(draft.parties.map((item) => item.order)).toEqual([1, 0]);
+  });
+
+  it("saves no mode when neither a mode nor a position is given", () => {
+    const draft = draftWithSignees(undefined, [[undefined], [undefined]]);
+
+    expect(draft.signing_order_mode).toBeUndefined();
+    expect(draft.parties.map((item) => item.order)).toEqual([undefined, undefined]);
   });
 
   it("stores everything the web app's builder reads, even for a draft with only a title", () => {
@@ -375,6 +392,21 @@ describe("action configs", () => {
     expect(() => prepare("action", "request_review", { ...task, due_date: inDays(0) })).toThrow(
       /num_units/,
     );
+  });
+
+  it("rejects an alert after the due date, which fails every run", () => {
+    const alertAt = (backwards: boolean) => ({
+      type: "relative_to_due_date",
+      offset: { num_units: 1, time_scale: "days", backwards },
+    });
+    const withAlert = (backwards: boolean) => ({
+      ...task,
+      due_date: inDays(3),
+      alerts: [alertAt(backwards)],
+    });
+
+    expect(() => prepare("action", "request_review", withAlert(true))).not.toThrow();
+    expect(() => prepare("action", "request_review", withAlert(false))).toThrow(/backwards/);
   });
 
   it.each([

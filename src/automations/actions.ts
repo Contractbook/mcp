@@ -58,7 +58,13 @@ const alert = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("relative_to_due_date"),
-    offset: offset.describe("Distance from the due date; alerts must not fall after it"),
+    offset: offset
+      .extend({
+        backwards: z
+          .literal(true)
+          .describe("Always true: an alert after the due date fails the run"),
+      })
+      .describe("How long before the due date the alert is sent"),
   }),
 ]);
 
@@ -260,7 +266,8 @@ const signee = z.strictObject({
     .optional()
     .describe(
       "Position in the signing order, counted across all parties: lower signs first (default: where the signee is listed). " +
-        "Used when signing_order_mode is strict or grouped; in grouped mode signees given the same position sign in parallel",
+        "Used when signing_order_mode is strict or grouped, and strict is saved when a position is given without a mode; " +
+        "in grouped mode signees given the same position sign in parallel",
     ),
   signature_verification_methods: z
     .array(z.enum(signatureVerificationMethods))
@@ -390,7 +397,10 @@ function prepareDraft(config: StepConfig): StepConfig {
   const signees = identified.flatMap(({ id, type, signees }) =>
     signees.map((item) => ({ ...item, visible_party_id: id, type })),
   );
-  const mode = rest.signing_order_mode;
+  // Without a mode the API signs in the order listed, which would drop a position asked for.
+  const mode =
+    rest.signing_order_mode ??
+    (signees.some((item) => item.order !== undefined) ? "strict" : undefined);
   const ranks =
     mode === "strict" || mode === "grouped"
       ? signingRanks(
@@ -403,6 +413,7 @@ function prepareDraft(config: StepConfig): StepConfig {
     ...config,
     draft: {
       ...rest,
+      ...(mode && { signing_order_mode: mode }),
       // The builder's validation needs these to be present. An empty data_fields list also means
       // "no data field has a value" to the API, where an absent one keeps the template's values.
       message: rest.message ?? { content: "" },
