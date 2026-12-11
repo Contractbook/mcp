@@ -30,10 +30,10 @@ const offset = z.strictObject({
 const today = () => new Date().toISOString().slice(0, 10);
 
 const dateInput = z
-  .union([
-    placeholder,
-    z.iso.date().refine((date) => date > today(), "must be a date in the future"),
-  ])
+  .union(
+    [placeholder, z.iso.date().refine((date) => date > today(), "must be a date in the future")],
+    { error: "must be a single variable placeholder or a YYYY-MM-DD date in the future" },
+  )
   .describe("A date placeholder, or a fixed YYYY-MM-DD date that is still in the future");
 
 const dueDate = z
@@ -199,7 +199,9 @@ const transformData = z.discriminatedUnion("transform_type", [
         operator: z.enum(["add", "subtract"]),
         time_scale: z.enum(timeScales),
         num_units: z
-          .union([z.number().int().min(1), z.string().regex(/^0*[1-9]\d*$/), placeholder])
+          .union([z.number().int().min(1), z.string().regex(/^0*[1-9]\d*$/), placeholder], {
+            error: "must be a whole number of at least 1 or a single variable placeholder",
+          })
           .describe("A whole number above 0, or a placeholder that resolves to one"),
       }),
       z.strictObject({
@@ -246,10 +248,9 @@ const transformData = z.discriminatedUnion("transform_type", [
 const fileUrl =
   /^https?:\/\/.(www\.)?[-a-zA-Z0-9@:%._+~#=]{2,256}\.[a-z]{2,6}\b[-a-zA-Z0-9@:%_+.~#?&/\\=()]*$/i;
 
-const urlOrPlaceholder = z.union([
-  z.string().regex(fileUrl, "must be a full http or https URL"),
-  placeholder,
-]);
+const urlOrPlaceholder = z.union([z.string().regex(fileUrl), placeholder], {
+  error: "must be a full http or https URL with a domain name, or a single variable placeholder",
+});
 
 const normalized = (email: string) => email.trim().toLowerCase();
 
@@ -264,7 +265,9 @@ const assignedDataFields = z
 
 const signee = z.strictObject({
   email: z
-    .union([z.email(), withPlaceholder])
+    .union([z.email(), withPlaceholder], {
+      error: "must be an email address, or text with a variable placeholder in it",
+    })
     .describe("Signee's email address, or text with a placeholder that resolves to one"),
   full_name: template.optional(),
   title: template.optional(),
@@ -727,11 +730,15 @@ export const actions: StepDefinition[] = [
       title: template.min(1).describe("Title of the stored contract; may contain placeholders"),
       url: urlOrPlaceholder.describe("URL of the file, or a placeholder that resolves to one"),
       date: z
-        .union([z.iso.date(), placeholder])
+        .union([z.iso.date(), placeholder], {
+          error: "must be a YYYY-MM-DD date or a single variable placeholder",
+        })
         .describe("Contract date as YYYY-MM-DD, or a placeholder"),
       parties: z.array(emailOrPlaceholder).optional().describe("Emails of the contract's parties"),
       state: z
-        .union([z.enum(["signed", "irrelevant"]), placeholder])
+        .union([z.enum(["signed", "irrelevant"]), placeholder], {
+          error: "must be signed, irrelevant or a single variable placeholder",
+        })
         .optional()
         .describe("signed marks the contract as signed"),
     }),
@@ -750,7 +757,10 @@ export const actions: StepDefinition[] = [
     summary: "Send an HTTP POST or PATCH request with a JSON or form body to a URL",
     config: z.strictObject({
       url: z
-        .union([z.string().regex(webhookUrl, "must be a full http or https URL"), withPlaceholder])
+        .union([z.string().regex(webhookUrl), withPlaceholder], {
+          error:
+            "must be a full http or https URL with a domain name or IP address (not localhost), or text with a variable placeholder in it",
+        })
         .describe("Full URL with scheme and a public host name; may contain placeholders"),
       method: z.enum(["post", "patch"]).optional().describe("Default post"),
       fields: nameValue(

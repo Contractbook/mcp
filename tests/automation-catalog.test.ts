@@ -343,7 +343,9 @@ describe("action configs", () => {
     ["a host without a domain", "http://localhost/terms.pdf"],
   ])("rejects an attachment URL with %s, which fails the publish check", (_, source) => {
     expect(draftOf({ attachments: [{ source: "https://example.com/terms.pdf" }] })).not.toThrow();
-    expect(draftOf({ attachments: [{ source }] })).toThrow(/attachments\[0\]\.source/);
+    expect(draftOf({ attachments: [{ source }] })).toThrow(
+      /full http or https URL[\s\S]*attachments\[0\]\.source/,
+    );
   });
 
   it("rejects the same attachment twice", () => {
@@ -553,6 +555,12 @@ describe("action configs", () => {
   ])("rejects a webhook action with %s", (_, change, message) => {
     expect(() => prepare("action", "webhook_action", webhook)).not.toThrow();
     expect(() => prepare("action", "webhook_action", { ...webhook, ...change })).toThrow(message);
+  });
+
+  it("says what a webhook URL must look like when it turns one down", () => {
+    expect(() =>
+      prepare("action", "webhook_action", { ...webhook, url: "http://localhost:4000/hook" }),
+    ).toThrow(/not localhost/);
   });
 
   it("accepts a webhook URL that comes from a placeholder", () => {

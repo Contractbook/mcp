@@ -64,7 +64,9 @@ export const withPlaceholder = z
   .string()
   .regex(new RegExp(PLACEHOLDER), "must contain a variable placeholder");
 
-export const emailOrPlaceholder = z.union([z.email(), placeholder]);
+export const emailOrPlaceholder = z.union([z.email(), placeholder], {
+  error: "must be one email address or a single variable placeholder",
+});
 
 // A label is the last part of a placeholder, so it cannot hold what delimits one.
 export const variableLabel = z
@@ -73,7 +75,9 @@ export const variableLabel = z
   .regex(/^[^{}:]+$/, "must not contain {, } or :");
 
 export const documentId = z
-  .union([z.uuid(), placeholder])
+  .union([z.uuid(), placeholder], {
+    error: "must be a document ID (UUID) or a single variable placeholder",
+  })
   .describe(
     "Document to act on: a document ID, or more often a placeholder such as the trigger's `document:id`",
   );

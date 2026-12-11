@@ -29,7 +29,7 @@ const taskType = z
   .describe("A one-element list with the task type to react to; use any for every type");
 
 const definitionId = z
-  .union([z.literal("ANY_DEFINITION"), z.uuid()])
+  .union([z.literal("ANY_DEFINITION"), z.uuid()], { error: "must be ANY_DEFINITION or a UUID" })
   .describe(
     "ANY_DEFINITION for every data field, or a data field definition ID. " +
       "That is not the data field id get_template returns, and no tool here lists definition IDs: a wrong ID is saved and published and never fires. " +
