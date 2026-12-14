@@ -94,6 +94,15 @@ function apiError(error: HttpError): { message?: string; type?: string } {
   };
 }
 
+/** The API returns lowercase UUIDs, but the input schemas accept either case. */
+export function sameId(a: string | null | undefined, b: string | null | undefined): boolean {
+  return a != null && b != null && a.toLowerCase() === b.toLowerCase();
+}
+
+export function spaceUrl(appUrl: string, id: string | undefined): string | undefined {
+  return id ? `${appUrl}/documents/view/workspace/${id}` : undefined;
+}
+
 export function formatDataField(field: TemplateDataField) {
   return {
     id: field.id,

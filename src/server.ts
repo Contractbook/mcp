@@ -11,6 +11,7 @@ import {
 } from "./tools/get-document-content.js";
 import { getTemplateConfig, getTemplateHandler } from "./tools/get-template.js";
 import { listDocumentsConfig, listDocumentsHandler } from "./tools/list-documents.js";
+import { listSpacesConfig, listSpacesHandler } from "./tools/list-spaces.js";
 import { listTemplatesConfig, listTemplatesHandler } from "./tools/list-templates.js";
 import { searchDocumentsConfig, searchDocumentsHandler } from "./tools/search-documents.js";
 
@@ -43,6 +44,7 @@ export function createServer({ client, appUrl }: ServerDependencies): McpServer 
     createDocumentFromTemplateConfig,
     createDocumentFromTemplateHandler(client, appUrl),
   );
+  server.registerTool("list_spaces", listSpacesConfig, listSpacesHandler(client, appUrl));
 
   return server;
 }

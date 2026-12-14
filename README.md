@@ -36,8 +36,8 @@ The server is launched by an MCP client, not run standalone. Environment variabl
 | `CONTRACTBOOK_API_KEY` | yes      | —                              |
 | `CONTRACTBOOK_APP_URL` | no       | `https://app.contractbook.com` |
 
-`CONTRACTBOOK_APP_URL` is the web-app host used to build document links returned
-by the tools.
+`CONTRACTBOOK_APP_URL` is the web-app host used to build the document and space
+links returned by the tools.
 
 The `setup` command writes this entry:
 
@@ -63,10 +63,25 @@ The `setup` command writes this entry:
 | `list_templates`                | Lists the contract templates available to the user                                                           |
 | `get_template`                  | Returns a template's details, including its data fields                                                      |
 | `create_document_from_template` | Creates a draft document from a template, with optional overrides                                            |
+| `list_spaces`                   | Lists the top-level spaces, the sub-spaces of a space, or the spaces matching a name                         |
 
 All tools are read-only except `create_document_from_template`, which creates a
 draft. Drafts are not sent for signature — the returned url opens the draft in
 the web app for review.
+
+### Spaces
+
+The space tools work on the spaces documents are organised in, and refuse the
+spaces for templates. What a user can do in a space follows their permissions
+on it, which `list_spaces` reports: `view_space_content` to see its documents,
+`manage_space_content` to move documents into it, `link_documents` to link its
+documents to other documents, and `manage` to rename, move or delete it and to
+create sub-spaces in it.
+
+- The public API can only show a space's tree and create a sub-space, so the
+  space tools use the routes the web app uses (`/workspaces` and `/user`), as
+  `search_documents` and `get_document_content` already do for documents. A
+  change to those routes can break them without a new API version.
 
 ## Testing
 
