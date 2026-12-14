@@ -173,10 +173,32 @@ describe("sendDocumentForSignatureHandler", () => {
     expect(result.content[0].text).toBe(`HTTP ${status}: ${JSON.stringify(body)}`);
   });
 
-  it("returns an error when a successful answer has no document", async () => {
+  it.each([500, 502])("says the outcome is unknown on a %i", async (status) => {
+    const { result } = await send({ status, contentType: "text/html", response: "Server Error" });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain(`HTTP ${status}: Server Error`);
+    expect(result.content[0].text).toContain("may or may not have been sent");
+  });
+
+  it("says the outcome is unknown when the request does not complete", async () => {
+    const fetchImpl = (async () => {
+      throw new Error("socket hang up");
+    }) as unknown as typeof fetch;
+    const handler = sendDocumentForSignatureHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({ document_id: documentId });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("socket hang up");
+    expect(result.content[0].text).toContain("may or may not have been sent");
+  });
+
+  it("says the outcome is unknown when a successful answer has no document", async () => {
     const { result } = await send({ response: {} });
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("The API answered without a document");
+    expect(result.content[0].text).toContain("may or may not have been sent");
   });
 });

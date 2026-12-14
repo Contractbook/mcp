@@ -1,7 +1,14 @@
 import { z } from "zod";
 
+import { HttpError } from "../contractbook/base-client.js";
 import type { ContractbookClient, CreatedDocument } from "../contractbook/client.js";
 import { documentUrl, errorMessage, formatParties } from "./shared.js";
+
+const OUTCOME_UNKNOWN =
+  "The outcome is unknown: the document may or may not have been sent. " +
+  "Check its state with list_documents before retrying or telling the user it failed; pass every " +
+  "context if it is not among the user's own documents. pending means it was sent. draft is not " +
+  "conclusive right away, because the send can still be in progress: check again before retrying.";
 
 export const sendDocumentForSignatureConfig = {
   title: "Send Document for Signature",
@@ -56,10 +63,19 @@ export function sendDocumentForSignatureHandler(client: ContractbookClient, appU
     } catch (error) {
       return {
         isError: true,
-        content: [{ type: "text" as const, text: errorMessage(error) }],
+        content: [{ type: "text" as const, text: sendErrorMessage(error) }],
       };
     }
   };
+}
+
+// A 4xx means the API refused and nothing was sent. Anything else — a timeout, a network error,
+// a 5xx, an unreadable answer — can arrive after the send has already gone through.
+function sendErrorMessage(error: unknown): string {
+  if (error instanceof HttpError && error.status < 500) {
+    return errorMessage(error);
+  }
+  return `${errorMessage(error)}. ${OUTCOME_UNKNOWN}`;
 }
 
 function formatSentDocument(document: CreatedDocument, appUrl: string) {
