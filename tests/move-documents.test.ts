@@ -363,6 +363,19 @@ describe("moveDocumentsHandler", () => {
     expect(document.result.content[0].text).toContain("at least one of the documents");
   });
 
+  it("explains a move the API refuses because a space is being moved", async () => {
+    const { result } = await run([
+      ...checks,
+      moveFails(422, { type: "unprocessable_entity", message: "workspace_is_being_moved" }),
+    ]);
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Nothing was moved. HTTP 422");
+    expect(result.content[0].text).toContain(
+      "The target space, or a space one of the documents is in, is being moved right now",
+    );
+  });
+
   it("says nothing was moved when the API can't find a document or the space", async () => {
     const { result } = await run([...checks, moveFails(404, { type: "resource not found" })]);
 

@@ -25,8 +25,9 @@ export const moveDocumentsConfig = {
     "All documents are moved or none: if any of them cannot be moved, nothing changes. " +
     "You need manage_space_content on the target space (see list_spaces) and the right to manage each document, " +
     "usually as its owner or through manage_space_content on the space it is in now. " +
-    "Only the target is checked: after move_space reports in_progress for a space, " +
-    "don't move documents out of it until list_spaces shows it in its new place. " +
+    "A move into a space that is being moved is refused. A move out of one may or may not be, " +
+    "so after move_space reports in_progress for a space, don't move documents out of it until " +
+    "list_spaces shows it in its new place. " +
     "Who can see a document changes with its space, so confirm with the user before moving documents " +
     "they did not ask you to move. " +
     "Get document ids from list_documents or search_documents, and the target from list_spaces or create_space. " +
@@ -105,6 +106,10 @@ function moveFailed(error: unknown) {
   return errorText(
     `Nothing was moved. ${explainError(error, {
       workspace_permission: "You need manage_space_content on the target space.",
+      workspace_is_being_moved:
+        "The target space, or a space one of the documents is in, is being moved right now. " +
+        "Try again in a minute or two. If it stays like this, the move may have stopped halfway, " +
+        "and the user should contact Contractbook support.",
       "403": "You don't have the right to manage at least one of the documents.",
       "404": "The space or one of the documents doesn't exist or you don't have access to it.",
     })}`,
