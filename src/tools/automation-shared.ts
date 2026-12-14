@@ -90,6 +90,12 @@ export function automationHistoryUrl(appUrl: string, automationId: string, runId
   return `${appUrl}/automations-hub#automation-history=${automationId}${entry}`;
 }
 
+export function nonEmpty<Value extends Record<string, unknown>>(
+  value: Value | null | undefined,
+): Value | undefined {
+  return value && Object.keys(value).length > 0 ? value : undefined;
+}
+
 export function formatAction(action: AutomationAction) {
   return {
     id: action.id,

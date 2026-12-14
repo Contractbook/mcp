@@ -94,14 +94,19 @@ Contractbook checks an automation fully only at that point, so a config these
 tools accept can still be turned down on publish. Nothing here deletes an
 automation or an action either; that is done in the builder.
 
-Existing automations can be read, not changed: `list_automations` shows which
-ones are published and how their last run ended, `list_automation_runs` the
+Three tools only read: `list_automations` shows which automations are
+published and how their last run ended, `list_automation_runs` the
 recent runs of one, and `get_automation_run` what each step of a run did and
 the error of a failed one. The three answer "are my automations running, and if
 not, which one fails and why". Every response carries urls that open the
 automation in the builder and its run history in the web app. Two limits come
 from the API: it lists the automations of the API key's user, not of the whole
 company, and it serves the 100 most recent runs of an automation.
+
+The read tools do not return a step's config, and the write tools work on any
+unpublished automation of the user, not only on one they created:
+`configure_automation_action` replaces an action's config without having seen
+the old one.
 
 The schemas follow what the web app's builder accepts, not only what the API
 runs: the builder marks a step it cannot validate as unfinished and will not

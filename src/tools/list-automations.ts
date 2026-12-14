@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { Automation, ContractbookClient } from "../contractbook/client.js";
-import { automationHistoryUrl, automationUrl, formatAction } from "./automation-shared.js";
+import { automationHistoryUrl, automationUrl } from "./automation-shared.js";
 import { errorResult, jsonResult } from "./shared.js";
 
 const failedRunStatuses = ["failure", "execution_threshold_exceeded"];
@@ -12,20 +12,23 @@ export const listAutomationsConfig = {
   description:
     "Lists the user's automations with how each one is doing: whether it is published, how many times it has run and the status of its last run. " +
     "Covers the automations of the user the API key belongs to, not those of colleagues in the same company. " +
-    "last_run_status is success, failure, started (still running), skipped or partial_success (a condition stopped the run before or after some actions, which is not an error), " +
+    "last_run_status is success, failure, started (running, or stuck if the automation has not run for a long time), " +
+    "skipped or partial_success (a condition stopped the run before or after some actions, which is not an error), " +
     "or execution_threshold_exceeded (the automation ran too often and was stopped). " +
     "unpublish_reason tells why an unpublished automation is off: manual (the user turned it off), " +
     "circuit_breaker (Contractbook turned it off after it ran too often) or integration_disconnected (the integration it uses was disconnected). " +
     "Each automation has a url that opens it in Contractbook's builder and a history_url that opens its run history; share them so the user can click through. " +
     "Publishing and unpublishing are done by the user in the builder, not through these tools. " +
     "Only the last run is reported here, so an automation whose last run succeeded can still have failed earlier: " +
-    "use list_automation_runs to check its recent runs and get_automation_run to see why one failed.",
+    "use list_automation_runs to check its recent runs and get_automation_run to see why one failed. " +
+    "total is the number of automations the user has, also when only_problems returns fewer.",
   inputSchema: z.object({
     only_problems: z
       .boolean()
       .optional()
       .describe(
-        "Return only automations whose last run failed or that Contractbook turned off (circuit_breaker, integration_disconnected)",
+        "Return only automations whose last run failed or that Contractbook turned off (circuit_breaker, integration_disconnected). " +
+          "A run that is stuck in started is not counted. Default false",
       ),
   }),
   annotations: {
@@ -52,8 +55,7 @@ export function listAutomationsHandler(client: ContractbookClient, appUrl: strin
           total_runs: automation.total_runs,
           last_run_status: automation.last_execution_status ?? undefined,
           trigger: automation.trigger?.type,
-          actions: (automation.actions ?? []).map(formatAction),
-          updated_at: automation.updated_at,
+          actions: (automation.actions ?? []).map((action) => action.type),
           url: automation.id && automationUrl(appUrl, automation.id),
           history_url: automation.id && automationHistoryUrl(appUrl, automation.id),
         })),
