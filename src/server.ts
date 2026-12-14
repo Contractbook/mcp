@@ -23,6 +23,7 @@ import {
   getDocumentContentHandler,
 } from "./tools/get-document-content.js";
 import { getTemplateConfig, getTemplateHandler } from "./tools/get-template.js";
+import { listAutomationsConfig, listAutomationsHandler } from "./tools/list-automations.js";
 import { listDocumentsConfig, listDocumentsHandler } from "./tools/list-documents.js";
 import { listFormsConfig, listFormsHandler } from "./tools/list-forms.js";
 import { listTemplatesConfig, listTemplatesHandler } from "./tools/list-templates.js";
@@ -77,6 +78,11 @@ export function createServer({ client, appUrl }: ServerDependencies): McpServer 
     "configure_automation_action",
     configureAutomationActionConfig,
     configureAutomationActionHandler(client, appUrl),
+  );
+  server.registerTool(
+    "list_automations",
+    listAutomationsConfig,
+    listAutomationsHandler(client, appUrl),
   );
 
   return server;

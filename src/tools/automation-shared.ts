@@ -84,6 +84,12 @@ export function automationUrl(appUrl: string, automationId: string) {
   return `${appUrl}/automations-hub#automation-builder=${automationId}`;
 }
 
+/** Opens the automation's run history in the web app, with one run expanded when its id is given. */
+export function automationHistoryUrl(appUrl: string, automationId: string, runId?: string) {
+  const entry = runId ? `&automation-history-entry=${runId}` : "";
+  return `${appUrl}/automations-hub#automation-history=${automationId}${entry}`;
+}
+
 export function formatAction(action: AutomationAction) {
   return {
     id: action.id,
