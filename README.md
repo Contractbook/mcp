@@ -57,7 +57,7 @@ The `setup` command writes this entry:
 
 | Tool                            | Description                                                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `list_documents`                | Lists documents with filtering, sorting and cursor-based pagination                                          |
+| `list_documents`                | Lists documents and the space each is in, with filtering, sorting and cursor-based pagination                |
 | `search_documents`              | Full-text search across document content and attachments, with match snippets                                |
 | `get_document_content`          | Returns a document's full text as markdown and OCR text of attachments; optionally its data fields and space |
 | `list_templates`                | Lists the contract templates available to the user                                                           |
