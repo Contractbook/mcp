@@ -110,6 +110,12 @@ function anotherCompanys(space: Space, companyId: string | null): string | undef
 /**
  * A space of the caller's company can sit inside another company's space. Its documents are linked
  * to every space above it, so that company's members see them.
+ *
+ * A space that is not at the top level always has spaces above it. The API leaves them out when it
+ * doesn't count the caller as a member of the space's company. That happens to a user whose company
+ * membership isn't active yet: `GET /user` reports no company for them, and neither does a space
+ * they create, so the two look alike here. Spaces that can't be seen are treated as another
+ * company's.
  */
 async function insideAnotherCompany(
   client: ContractbookClient,
@@ -136,6 +142,12 @@ async function insideAnotherCompany(
       return (
         `The space ${quoted(space.name)} is inside ${quoted(owner.name)}, which belongs to another ` +
         "company, so that company's members see what is in it and any change to it."
+      );
+    }
+    if (space.root_id && chains[index].length === 0) {
+      return (
+        `The space ${quoted(space.name)} is inside a space you can't see, which may belong to another ` +
+        "company. If it does, that company's members see what is in it and any change to it."
       );
     }
   }

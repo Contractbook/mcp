@@ -198,6 +198,36 @@ describe("moveDocumentsHandler", () => {
     expect(result.content[0].text).toContain("user_approved: true");
   });
 
+  it("asks for approval when the API hides the spaces above the target", async () => {
+    // What a user whose company membership isn't active yet gets for a sub-space they created.
+    const routes = [
+      spaceRoute(targetId, { name: "Inbox", company_id: null, root_id: rootId }),
+      currentUserRoute(null),
+      ancestorsRoute(targetId, [{ id: targetId, name: "Inbox" }]),
+    ];
+    const asked = await run(routes);
+
+    expect(asked.requests.map((request) => request.method)).not.toContain("POST");
+    expect(asked.result.isError).toBe(true);
+    expect(asked.result.content[0].text).toContain(
+      'Nothing was moved. The space "Inbox" is inside a space you can\'t see, which may belong to another company',
+    );
+    expect(asked.result.content[0].text).toContain("user_approved: true");
+
+    const fake = fakeFetch([...routes.slice(0, 2), moved]);
+    const approved = await moveDocumentsHandler(
+      makeClient(fake.fetchImpl),
+      appUrl,
+    )({
+      document_ids: [firstId],
+      target_space_id: targetId,
+      user_approved: true,
+    });
+
+    expect(approved.isError).toBeUndefined();
+    expect(fake.unused).toHaveLength(0);
+  });
+
   it("moves documents into another company's space once the user approved", async () => {
     const fake = fakeFetch([
       spaceRoute(targetId, { name: "Deal room", company_id: otherCompanyId, root_id: rootId }),
