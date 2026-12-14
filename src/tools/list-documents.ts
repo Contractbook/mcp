@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ContractbookClient, ListDocumentsResponse } from "../contractbook/client.js";
-import { documentUrl, errorMessage } from "./shared.js";
+import { documentUrl, errorResult, jsonResult } from "./shared.js";
 
 const documentStates = [
   "draft",
@@ -74,36 +74,15 @@ export const listDocumentsConfig = {
   },
 };
 
-export interface ListDocumentsArgs {
-  title?: string;
-  states?: (typeof documentStates)[number][];
-  types?: (typeof documentTypes)[number][];
-  tags?: string[];
-  context?: (typeof documentContexts)[number][];
-  updated_at_gte?: string;
-  updated_at_lt?: string;
-  signed_at_gte?: string;
-  signed_at_lt?: string;
-  page_size?: number;
-  cursor?: string;
-  sort_column?: "created_at" | "updated_at" | "title";
-  sort_direction?: "asc" | "desc";
-}
+export type ListDocumentsArgs = z.infer<typeof listDocumentsConfig.inputSchema>;
 
 export function listDocumentsHandler(client: ContractbookClient, appUrl: string) {
   return async (args: ListDocumentsArgs) => {
     try {
       const response = await client.listDocuments(buildParams(args));
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(formatListResponse(response, appUrl)) },
-        ],
-      };
+      return jsonResult(formatListResponse(response, appUrl));
     } catch (error) {
-      return {
-        isError: true,
-        content: [{ type: "text" as const, text: errorMessage(error) }],
-      };
+      return errorResult(error);
     }
   };
 }
