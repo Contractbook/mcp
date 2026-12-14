@@ -9,6 +9,7 @@ import {
   dataFieldSchema,
   documentUrl,
   errorMessage,
+  formatParties,
   signatureVerificationMethods,
 } from "./shared.js";
 
@@ -206,16 +207,7 @@ function formatCreatedDocumentResponse(response: CreateDocumentResponse, appUrl:
       signing_order_mode: document.signing_order_mode,
       to_be_signed_by: document.to_be_signed_by,
       source_template_id: document.source_template_id,
-      parties: document.parties?.map((party) => ({
-        type: party.type,
-        name: party.name,
-        reference: party.reference,
-        signees: party.signees?.map((signee) => ({
-          full_name: signee.full_name,
-          email: signee.email,
-          order: signee.order,
-        })),
-      })),
+      parties: formatParties(document.parties),
       data_fields: document.data_fields?.map((field) => ({
         id: field.id,
         name: field.name,
