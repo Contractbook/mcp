@@ -63,10 +63,17 @@ The `setup` command writes this entry:
 | `list_templates`                | Lists the contract templates available to the user                                                           |
 | `get_template`                  | Returns a template's details, including its data fields                                                      |
 | `create_document_from_template` | Creates a draft document from a template, with optional overrides                                            |
+| `send_document_for_signature`   | Sends a draft for signature, turning it into a contract pending signatures                                   |
 
-All tools are read-only except `create_document_from_template`, which creates a
-draft. Drafts are not sent for signature — the returned url opens the draft in
-the web app for review.
+All tools are read-only except `create_document_from_template` and
+`send_document_for_signature`. A created draft stays a draft — the returned url
+opens it in the web app for review — until `send_document_for_signature` is
+called for it.
+
+Sending never signs on the user's behalf. Contractbook emails a signing request
+to the signees whose turn it is, except the user who sent the document. If that
+user is the only one whose turn it is, nobody is emailed until they have signed
+in Contractbook.
 
 ## Testing
 

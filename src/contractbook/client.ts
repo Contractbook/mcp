@@ -246,6 +246,12 @@ export interface CreateDocumentResponse {
 
 export type GetDocumentResponse = CreateDocumentResponse;
 
+export interface SendDocumentRequest {
+  autosign: boolean;
+}
+
+export type SendDocumentResponse = CreateDocumentResponse;
+
 export class ContractbookClient extends HttpClient {
   async listDocuments(params: Record<string, string | string[]>): Promise<ListDocumentsResponse> {
     const response = await this.request<ListDocumentsResponse>({
@@ -308,6 +314,16 @@ export class ContractbookClient extends HttpClient {
   ): Promise<CreateDocumentResponse> {
     const response = await this.request<CreateDocumentResponse>({
       url: `v3/templates/${id}/create_document`,
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return response.data;
+  }
+
+  async sendDocument(id: string, body: SendDocumentRequest): Promise<SendDocumentResponse> {
+    const response = await this.request<SendDocumentResponse>({
+      url: `v3/documents/${id}/send`,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
