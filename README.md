@@ -70,6 +70,9 @@ The `setup` command writes this entry:
 | `create_automation`             | Creates an unpublished automation with its trigger                                                           |
 | `add_automation_action`         | Adds an action to an unpublished automation and returns the variables it can use                             |
 | `configure_automation_action`   | Sets or replaces the config of an action in an unpublished automation                                        |
+| `list_automations`              | Lists the user's automations with their state, last run status and links to the builder and run history      |
+| `list_automation_runs`          | Lists the recent runs of an automation with their status and error                                           |
+| `get_automation_run`            | Returns one run step by step, to see which step failed and why                                               |
 
 All tools are read-only except `create_document_from_template` and the three
 that write automations. Drafts are not sent for signature — the returned url
@@ -90,6 +93,15 @@ opens the automation in the builder, where the user reviews and publishes it.
 Contractbook checks an automation fully only at that point, so a config these
 tools accept can still be turned down on publish. Nothing here deletes an
 automation or an action either; that is done in the builder.
+
+Existing automations can be read, not changed: `list_automations` shows which
+ones are published and how their last run ended, `list_automation_runs` the
+recent runs of one, and `get_automation_run` what each step of a run did and
+the error of a failed one. The three answer "are my automations running, and if
+not, which one fails and why". Every response carries urls that open the
+automation in the builder and its run history in the web app. Two limits come
+from the API: it lists the automations of the API key's user, not of the whole
+company, and it serves the 100 most recent runs of an automation.
 
 The schemas follow what the web app's builder accepts, not only what the API
 runs: the builder marks a step it cannot validate as unfinished and will not
