@@ -23,6 +23,14 @@ describe("listDocumentsConfig", () => {
     expect(() => listDocumentsConfig.inputSchema.parse({ page_size: 0 })).toThrow();
     expect(() => listDocumentsConfig.inputSchema.parse({ page_size: 101 })).toThrow();
   });
+
+  it("keeps a space_id and rejects one that is not a UUID", () => {
+    const spaceId = "0d0c9a53-3c0b-4c57-8f0a-2b8f4f1f7a22";
+    expect(listDocumentsConfig.inputSchema.parse({ space_id: spaceId })).toEqual({
+      space_id: spaceId,
+    });
+    expect(() => listDocumentsConfig.inputSchema.parse({ space_id: "deals" })).toThrow();
+  });
 });
 
 describe("buildParams", () => {
@@ -42,6 +50,19 @@ describe("buildParams", () => {
 
   it("stringifies page_size", () => {
     expect(buildParams({ page_size: 50 })).toEqual({ page_size: "50" });
+  });
+
+  it("filters by space across every context unless one is given", () => {
+    const spaceId = "0d0c9a53-3c0b-4c57-8f0a-2b8f4f1f7a22";
+
+    expect(buildParams({ space_id: spaceId })).toEqual({
+      workspace_id: spaceId,
+      "context[]": ["my_documents", "team_documents", "workspace"],
+    });
+    expect(buildParams({ space_id: spaceId, context: ["workspace"] })).toEqual({
+      workspace_id: spaceId,
+      "context[]": ["workspace"],
+    });
   });
 });
 
@@ -82,6 +103,7 @@ describe("listDocumentsHandler", () => {
               updated_at: "2026-01-02T00:00:00Z",
               signed_at: null,
               comment_count: 3,
+              workspace: { id: "space-1", name: "Deals", permissions: ["view_documents"] },
               owner: { id: "owner-1", full_name: "Jane Doe", email: "jane@example.com" },
               parties: [
                 {
@@ -115,6 +137,11 @@ describe("listDocumentsHandler", () => {
     expect(document.url).toBe("https://app.test/contract/Test/doc-1");
     expect(document.state).toBe("pending");
     expect(document.comment_count).toBeUndefined();
+    expect(document.space).toEqual({
+      id: "space-1",
+      name: "Deals",
+      url: "https://app.test/documents/view/workspace/space-1",
+    });
     expect(document.owner).toEqual({ full_name: "Jane Doe", email: "jane@example.com" });
     expect(document.parties[0].address).toBeUndefined();
     expect(document.parties[0].signees[0]).toEqual({
@@ -122,6 +149,26 @@ describe("listDocumentsHandler", () => {
       email: "john@example.com",
       signed_at: null,
     });
+  });
+
+  it("reports no space for a document outside the user's spaces", async () => {
+    const { fetchImpl } = fakeFetch([
+      {
+        method: "GET",
+        path: "/v3/documents",
+        response: {
+          documents: [
+            { id: "doc-1", title: "NDA", state: "draft", type: "draft", workspace: null },
+          ],
+          pagination_meta: { cursor: null },
+        },
+      },
+    ]);
+    const handler = listDocumentsHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({});
+
+    expect(JSON.parse(result.content[0].text).documents[0].space).toBeNull();
   });
 
   it("links each document to the app route for its state and type", async () => {

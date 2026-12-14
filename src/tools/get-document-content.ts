@@ -7,7 +7,7 @@ import type {
   GetDocumentResponse,
   TemplateDataField,
 } from "../contractbook/client.js";
-import { errorMessage, formatDataField } from "./shared.js";
+import { errorMessage, errorText, formatDataField, jsonResult } from "./shared.js";
 
 // Once the content has arrived, wait at most this long for the document details request.
 // The request's own 30s timeout still applies, so the actual wait can be shorter.
@@ -43,11 +43,7 @@ export const getDocumentContentConfig = {
   },
 };
 
-export interface GetDocumentContentArgs {
-  document_id: string;
-  include_data_fields?: boolean;
-  include_space?: boolean;
-}
+export type GetDocumentContentArgs = z.infer<typeof getDocumentContentConfig.inputSchema>;
 
 type DocumentDetailsResult =
   | { ok: true; response: GetDocumentResponse }
@@ -75,21 +71,11 @@ export function getDocumentContentHandler(client: ContractbookClient) {
       content = formatContent(await client.getDocumentContent(args.document_id, cancelled));
     } catch (error) {
       controller.abort();
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text" as const,
-            text: `Failed to fetch document content: ${errorMessage(error)}`,
-          },
-        ],
-      };
+      return errorText(`Failed to fetch document content: ${errorMessage(error)}`);
     }
 
     if (!detailsRequest) {
-      return {
-        content: [{ type: "text" as const, text: JSON.stringify(content) }],
-      };
+      return jsonResult(content);
     }
 
     const timer = setTimeout(
@@ -108,18 +94,11 @@ export function getDocumentContentHandler(client: ContractbookClient) {
     if (cancelled?.aborted) {
       throw cancelled.reason;
     }
-    return {
-      content: [
-        {
-          type: "text" as const,
-          text: JSON.stringify({
-            ...content,
-            ...(args.include_data_fields ? formatDataFields(details) : {}),
-            ...(args.include_space ? formatSpace(details) : {}),
-          }),
-        },
-      ],
-    };
+    return jsonResult({
+      ...content,
+      ...(args.include_data_fields ? formatDataFields(details) : {}),
+      ...(args.include_space ? formatSpace(details) : {}),
+    });
   };
 }
 

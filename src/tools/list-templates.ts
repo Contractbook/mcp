@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ContractbookClient, ListTemplatesResponse } from "../contractbook/client.js";
-import { errorMessage } from "./shared.js";
+import { errorResult, jsonResult } from "./shared.js";
 
 export const listTemplatesConfig = {
   title: "List Templates",
@@ -20,9 +20,7 @@ export const listTemplatesConfig = {
   },
 };
 
-export interface ListTemplatesArgs {
-  exclude_spaces?: boolean;
-}
+export type ListTemplatesArgs = z.infer<typeof listTemplatesConfig.inputSchema>;
 
 export function listTemplatesHandler(client: ContractbookClient) {
   return async (args: ListTemplatesArgs) => {
@@ -32,16 +30,9 @@ export function listTemplatesHandler(client: ContractbookClient) {
         params.exclude_spaces = String(args.exclude_spaces);
       }
       const response = await client.listTemplates(params);
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(formatListTemplatesResponse(response)) },
-        ],
-      };
+      return jsonResult(formatListTemplatesResponse(response));
     } catch (error) {
-      return {
-        isError: true,
-        content: [{ type: "text" as const, text: errorMessage(error) }],
-      };
+      return errorResult(error);
     }
   };
 }

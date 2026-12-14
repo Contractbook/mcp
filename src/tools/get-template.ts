@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ContractbookClient, GetTemplateResponse } from "../contractbook/client.js";
-import { errorMessage, formatDataField } from "./shared.js";
+import { errorResult, formatDataField, jsonResult } from "./shared.js";
 
 export const getTemplateConfig = {
   title: "Get Template",
@@ -19,24 +19,15 @@ export const getTemplateConfig = {
   },
 };
 
-export interface GetTemplateArgs {
-  id: string;
-}
+export type GetTemplateArgs = z.infer<typeof getTemplateConfig.inputSchema>;
 
 export function getTemplateHandler(client: ContractbookClient) {
   return async (args: GetTemplateArgs) => {
     try {
       const response = await client.getTemplate(args.id);
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(formatTemplateResponse(response)) },
-        ],
-      };
+      return jsonResult(formatTemplateResponse(response));
     } catch (error) {
-      return {
-        isError: true,
-        content: [{ type: "text" as const, text: errorMessage(error) }],
-      };
+      return errorResult(error);
     }
   };
 }

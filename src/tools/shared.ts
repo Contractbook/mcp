@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { HttpError } from "../contractbook/base-client.js";
 import type { TemplateDataField } from "../contractbook/client.js";
 
 export const dataFieldTypes = ["text", "number", "date", "select", "checkbox"] as const;
@@ -40,6 +41,71 @@ export const dataFieldSchema = z.object({
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+// A type alias, not an interface: the SDK's result type has an index signature.
+type ToolResult = {
+  isError?: boolean;
+  content: { type: "text"; text: string }[];
+};
+
+export function jsonResult(value: unknown): ToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(value) }] };
+}
+
+/** A result the model reads as an error, with the given text. */
+export function errorText(text: string): ToolResult {
+  return { isError: true, content: [{ type: "text", text }] };
+}
+
+/** A failed call as an error result: see explainError. */
+export function errorResult(error: unknown, hints: Record<string, string> = {}): ToolResult {
+  return errorText(explainError(error, hints));
+}
+
+/**
+ * What went wrong, with advice for the model where the API's own error says too little. `hints` is
+ * keyed by the API's error message or type (e.g. `workspace_is_not_empty`), or by HTTP status for
+ * the errors that carry neither.
+ */
+export function explainError(error: unknown, hints: Record<string, string> = {}): string {
+  const message = errorMessage(error);
+  if (!(error instanceof HttpError)) {
+    return message;
+  }
+  const { message: apiMessage, type } = apiError(error);
+  const hint = hints[apiMessage ?? ""] ?? hints[type ?? ""] ?? hints[String(error.status)];
+  return hint ? `${message}. ${hint}` : message;
+}
+
+/** Whether a failed write may have gone through: a timeout, a dropped connection or a 5xx. */
+export function mayHaveHappened(error: unknown): boolean {
+  return !(error instanceof HttpError) || error.status >= 500;
+}
+
+function apiError(error: HttpError): { message?: string; type?: string } {
+  const body = error.body;
+  if (typeof body !== "object" || body === null || !("error" in body)) {
+    return {};
+  }
+  const details = body.error;
+  if (typeof details !== "object" || details === null) {
+    return {};
+  }
+  return {
+    message:
+      "message" in details && typeof details.message === "string" ? details.message : undefined,
+    type: "type" in details && typeof details.type === "string" ? details.type : undefined,
+  };
+}
+
+/** The API returns lowercase UUIDs, but the input schemas accept either case. */
+export function sameId(a: string | null | undefined, b: string | null | undefined): boolean {
+  return a != null && b != null && a.toLowerCase() === b.toLowerCase();
+}
+
+export function spaceUrl(appUrl: string, id: string | undefined): string | undefined {
+  return id ? `${appUrl}/documents/view/workspace/${id}` : undefined;
 }
 
 export function formatDataField(field: TemplateDataField) {

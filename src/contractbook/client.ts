@@ -29,6 +29,7 @@ export interface DocumentPreview {
   signed_at?: string | null;
   owner?: DocumentOwner;
   parties?: DocumentParty[];
+  workspace?: DocumentWorkspace | null;
 }
 
 export interface PaginationMeta {
@@ -246,6 +247,41 @@ export interface CreateDocumentResponse {
 
 export type GetDocumentResponse = CreateDocumentResponse;
 
+export interface SpaceAncestor {
+  id?: string;
+  name?: string;
+}
+
+export interface SpaceNode {
+  id?: string;
+  name?: string;
+  type?: string;
+  /** The company the space belongs to; only newer API versions return it on tree nodes. */
+  company_id?: string | null;
+  parent_id?: string | null;
+  children_count?: number;
+  is_external?: boolean;
+  allowed_permissions?: string[];
+  ancestors?: SpaceAncestor[];
+}
+
+export interface Space {
+  id?: string;
+  name?: string;
+  type?: string;
+  parent_id?: string | null;
+  root_id?: string | null;
+  company_id?: string | null;
+  is_being_moved?: boolean;
+}
+
+export interface CurrentUserResponse {
+  user?: { company_id?: string | null };
+}
+
+/** The most spaces a name search returns; the API allows no more. */
+export const SPACE_SEARCH_LIMIT = 100;
+
 export class ContractbookClient extends HttpClient {
   async listDocuments(params: Record<string, string | string[]>): Promise<ListDocumentsResponse> {
     const response = await this.request<ListDocumentsResponse>({
@@ -313,5 +349,115 @@ export class ContractbookClient extends HttpClient {
       body: JSON.stringify(body),
     });
     return response.data;
+  }
+
+  async getCurrentUser(signal?: AbortSignal): Promise<CurrentUserResponse> {
+    const response = await this.request<CurrentUserResponse>({
+      url: "user",
+      method: "GET",
+      signal,
+    });
+    return response.data;
+  }
+
+  async listRootSpaces(signal?: AbortSignal): Promise<SpaceNode[]> {
+    const response = await this.request<SpaceNode[]>({
+      url: "workspaces/tree",
+      method: "GET",
+      params: { type: "document" },
+      signal,
+    });
+    return response.data;
+  }
+
+  async listChildSpaces(parentId: string, signal?: AbortSignal): Promise<SpaceNode[]> {
+    const response = await this.request<SpaceNode[]>({
+      url: `workspaces/${parentId}/children`,
+      method: "GET",
+      signal,
+    });
+    return response.data;
+  }
+
+  async searchSpaces(query: string, signal?: AbortSignal): Promise<SpaceNode[]> {
+    const response = await this.request<SpaceNode[]>({
+      url: "workspaces/search",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "document", query, page_size: SPACE_SEARCH_LIMIT }),
+      signal,
+    });
+    return response.data;
+  }
+
+  /** The space and the spaces above it, top first. */
+  async listSpaceAncestors(id: string, signal?: AbortSignal): Promise<SpaceNode[]> {
+    const response = await this.request<SpaceNode[]>({
+      url: `workspaces/${id}/ancestors`,
+      method: "GET",
+      signal,
+    });
+    return response.data;
+  }
+
+  async getSpace(id: string, signal?: AbortSignal): Promise<Space> {
+    const response = await this.request<Space>({ url: `workspaces/${id}`, method: "GET", signal });
+    return response.data;
+  }
+
+  async createSpace(name: string, parentId?: string, signal?: AbortSignal): Promise<Space> {
+    const response = await this.request<Space>({
+      url: "workspaces",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        workspace: {
+          name,
+          type: "document",
+          ...(parentId ? { parent_workspace_id: parentId } : {}),
+        },
+      }),
+      signal,
+    });
+    return response.data;
+  }
+
+  async renameSpace(id: string, name: string, signal?: AbortSignal): Promise<Space> {
+    const response = await this.request<Space>({
+      url: `workspaces/${id}`,
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ workspace: { name } }),
+      signal,
+    });
+    return response.data;
+  }
+
+  async deleteSpace(id: string, signal?: AbortSignal): Promise<void> {
+    await this.request({ url: `workspaces/${id}`, method: "DELETE", signal });
+  }
+
+  async moveSpace(id: string, targetId: string, signal?: AbortSignal): Promise<void> {
+    await this.request({
+      url: "workspaces/move",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ workspace_id: id, target_workspace_id: targetId }),
+      signal,
+    });
+  }
+
+  async moveDocumentsToSpace(
+    documentIds: string[],
+    spaceId: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.request({
+      url: "workspaces/documents/move",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ document_ids: documentIds, workspace_id: spaceId }),
+      signal,
+    });
   }
 }

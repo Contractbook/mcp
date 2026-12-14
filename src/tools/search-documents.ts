@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ContractbookClient, SearchDocumentsResponse } from "../contractbook/client.js";
-import { documentUrl, errorMessage } from "./shared.js";
+import { documentUrl, errorResult, jsonResult } from "./shared.js";
 
 export const searchDocumentsConfig = {
   title: "Search Documents",
@@ -37,28 +37,15 @@ export const searchDocumentsConfig = {
   },
 };
 
-export interface SearchDocumentsArgs {
-  term: string;
-  page_size?: number;
-  cursor?: string;
-  sort_column?: "created_at" | "title" | "search_ranking_value";
-  sort_direction?: "asc" | "desc";
-}
+export type SearchDocumentsArgs = z.infer<typeof searchDocumentsConfig.inputSchema>;
 
 export function searchDocumentsHandler(client: ContractbookClient, appUrl: string) {
   return async (args: SearchDocumentsArgs) => {
     try {
       const response = await client.searchDocuments(buildParams(args));
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(formatSearchResponse(response, appUrl)) },
-        ],
-      };
+      return jsonResult(formatSearchResponse(response, appUrl));
     } catch (error) {
-      return {
-        isError: true,
-        content: [{ type: "text" as const, text: errorMessage(error) }],
-      };
+      return errorResult(error);
     }
   };
 }

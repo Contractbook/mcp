@@ -89,10 +89,14 @@ export function fakeFetch(
         ? JSON.stringify(route.response)
         : (route.response as string));
 
-    return new Response(body, {
-      status: route.status ?? 200,
-      headers: { "content-type": contentType },
-    });
+    const status = route.status ?? 200;
+
+    // A 204 has no body and no content type, and Response refuses to be built with a body.
+    if (status === 204) {
+      return new Response(null, { status });
+    }
+
+    return new Response(body, { status, headers: { "content-type": contentType } });
   };
 
   return { fetchImpl: fetchImpl as typeof fetch, requests, unused };

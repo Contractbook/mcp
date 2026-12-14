@@ -8,7 +8,8 @@ import type {
 import {
   dataFieldSchema,
   documentUrl,
-  errorMessage,
+  errorResult,
+  jsonResult,
   signatureVerificationMethods,
 } from "./shared.js";
 
@@ -128,19 +129,9 @@ export function createDocumentFromTemplateHandler(client: ContractbookClient, ap
   return async (args: CreateDocumentFromTemplateArgs) => {
     try {
       const response = await client.createDocumentFromTemplate(args.template_id, buildBody(args));
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(formatCreatedDocumentResponse(response, appUrl)),
-          },
-        ],
-      };
+      return jsonResult(formatCreatedDocumentResponse(response, appUrl));
     } catch (error) {
-      return {
-        isError: true,
-        content: [{ type: "text" as const, text: errorMessage(error) }],
-      };
+      return errorResult(error);
     }
   };
 }

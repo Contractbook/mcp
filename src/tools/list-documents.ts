@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ContractbookClient, ListDocumentsResponse } from "../contractbook/client.js";
-import { documentUrl, errorMessage } from "./shared.js";
+import { documentUrl, errorResult, jsonResult, spaceUrl } from "./shared.js";
 
 const documentStates = [
   "draft",
@@ -21,6 +21,9 @@ export const listDocumentsConfig = {
   description:
     "Lists documents with filtering, sorting and cursor-based pagination. " +
     "Use the title filter to search documents by title (case-insensitive partial match). " +
+    "Use space_id to list the documents in a space. " +
+    "Each document includes the space it is in, as space: {id, name, url}; " +
+    "space is null when the document isn't in any space you have access to. " +
     "Each document includes its url in the Contractbook app; use it whenever you link to a document " +
     "and never build document links yourself. " +
     "To fetch the next page, pass the cursor returned by the previous call.",
@@ -36,7 +39,13 @@ export const listDocumentsConfig = {
       .array(z.enum(documentContexts))
       .optional()
       .describe(
-        "Filter by context: my_documents (directly accessible), team_documents (accessible by team members), workspace (accessible through contract spaces). Defaults to my_documents; pass all three to get every available document",
+        "Filter by context: my_documents (directly accessible), team_documents (accessible by team members), workspace (accessible through contract spaces). Defaults to my_documents, or to all three when space_id is given; pass all three to get the documents you reach in any of these ways",
+      ),
+    space_id: z
+      .uuid()
+      .optional()
+      .describe(
+        "Only documents directly in this space, not in its sub-spaces (space id from list_spaces)",
       ),
     updated_at_gte: z
       .string()
@@ -74,36 +83,15 @@ export const listDocumentsConfig = {
   },
 };
 
-export interface ListDocumentsArgs {
-  title?: string;
-  states?: (typeof documentStates)[number][];
-  types?: (typeof documentTypes)[number][];
-  tags?: string[];
-  context?: (typeof documentContexts)[number][];
-  updated_at_gte?: string;
-  updated_at_lt?: string;
-  signed_at_gte?: string;
-  signed_at_lt?: string;
-  page_size?: number;
-  cursor?: string;
-  sort_column?: "created_at" | "updated_at" | "title";
-  sort_direction?: "asc" | "desc";
-}
+export type ListDocumentsArgs = z.infer<typeof listDocumentsConfig.inputSchema>;
 
 export function listDocumentsHandler(client: ContractbookClient, appUrl: string) {
   return async (args: ListDocumentsArgs) => {
     try {
       const response = await client.listDocuments(buildParams(args));
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(formatListResponse(response, appUrl)) },
-        ],
-      };
+      return jsonResult(formatListResponse(response, appUrl));
     } catch (error) {
-      return {
-        isError: true,
-        content: [{ type: "text" as const, text: errorMessage(error) }],
-      };
+      return errorResult(error);
     }
   };
 }
@@ -125,6 +113,12 @@ export function buildParams(args: ListDocumentsArgs): Record<string, string | st
   }
   if (args.context?.length) {
     params["context[]"] = args.context;
+  } else if (args.space_id) {
+    // A space holds documents the user reaches in different ways; the default context hides some.
+    params["context[]"] = [...documentContexts];
+  }
+  if (args.space_id) {
+    params.workspace_id = args.space_id;
   }
   if (args.updated_at_gte) {
     params.updated_at_gte = args.updated_at_gte;
@@ -166,6 +160,13 @@ function formatListResponse(response: ListDocumentsResponse, appUrl: string) {
       created_at: document.created_at,
       updated_at: document.updated_at,
       signed_at: document.signed_at,
+      space: document.workspace
+        ? {
+            id: document.workspace.id,
+            name: document.workspace.name,
+            url: spaceUrl(appUrl, document.workspace.id),
+          }
+        : null,
       owner: document.owner && {
         full_name: document.owner.full_name,
         email: document.owner.email,
