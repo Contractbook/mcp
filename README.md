@@ -66,6 +66,7 @@ The `setup` command writes this entry:
 | `list_spaces`                   | Lists the top-level spaces, the sub-spaces of a space, or the spaces matching a name                         |
 | `create_space`                  | Creates a top-level space or a sub-space                                                                     |
 | `rename_space`                  | Renames a space                                                                                              |
+| `move_space`                    | Moves a space, with its documents and sub-spaces, into another space                                         |
 | `delete_space`                  | Deletes an empty space                                                                                       |
 | `move_documents`                | Moves documents into a space                                                                                 |
 
@@ -97,6 +98,16 @@ create sub-spaces in it.
 - `move_documents` moves all the given documents or none, at most 50 per call.
   A document leaves the space it was in among the company's spaces.
 - `delete_space` only deletes a space with no documents and no sub-spaces.
+- `move_space` is carried out by Contractbook in the background. The tool waits
+  a few seconds for it and answers `moved`, `already_there`, or `in_progress`
+  when a large space takes longer. A move that is seen to fail, or that leaves
+  the space somewhere other than the target, is reported as an error; one that
+  fails at once usually shows as `in_progress`.
+- While a space is being moved, the tools refuse to change it, or anything in
+  it, as the web app does. They can't tell while the move is still queued, and
+  `move_documents` checks only its target, so documents can still be moved out.
+  The `in_progress` answer tells the model to leave the space and the target
+  alone until the move shows up.
 - The public API can only show a space's tree and create a sub-space, so the
   space tools use the routes the web app uses (`/workspaces` and `/user`), as
   `search_documents` and `get_document_content` already do for documents. A
