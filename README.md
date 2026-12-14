@@ -64,10 +64,17 @@ The `setup` command writes this entry:
 | `get_template`                  | Returns a template's details, including its data fields                                                      |
 | `create_document_from_template` | Creates a draft document from a template, with optional overrides                                            |
 | `list_spaces`                   | Lists the top-level spaces, the sub-spaces of a space, or the spaces matching a name                         |
+| `create_space`                  | Creates a top-level space or a sub-space                                                                     |
+| `rename_space`                  | Renames a space                                                                                              |
+| `delete_space`                  | Deletes an empty space                                                                                       |
 
-All tools are read-only except `create_document_from_template`, which creates a
-draft. Drafts are not sent for signature — the returned url opens the draft in
-the web app for review.
+The tools that only read are `list_documents`, `search_documents`,
+`list_templates`, `get_template` and `list_spaces`. `get_document_content` reads
+too, but with `include_data_fields` or `include_space` it records that the user
+opened the document, as the web app does.
+
+`create_document_from_template` creates a draft. Drafts are not sent for
+signature — the returned url opens the draft in the web app for review.
 
 ### Spaces
 
@@ -78,6 +85,12 @@ on it, which `list_spaces` reports: `view_space_content` to see its documents,
 documents to other documents, and `manage` to rename, move or delete it and to
 create sub-spaces in it.
 
+- A change in a space that belongs to another company, or sits inside one,
+  needs the user's approval, because that company's members see it. The tool
+  refuses and asks the model to get the approval; once the user agrees, the
+  model calls it again with `user_approved: true`. The tools check every space
+  above the one they change for this.
+- `delete_space` only deletes a space with no documents and no sub-spaces.
 - The public API can only show a space's tree and create a sub-space, so the
   space tools use the routes the web app uses (`/workspaces` and `/user`), as
   `search_documents` and `get_document_content` already do for documents. A

@@ -78,6 +78,11 @@ export function explainError(error: unknown, hints: Record<string, string> = {})
   return hint ? `${message}. ${hint}` : message;
 }
 
+/** Whether a failed write may have gone through: a timeout, a dropped connection or a 5xx. */
+export function mayHaveHappened(error: unknown): boolean {
+  return !(error instanceof HttpError) || error.status >= 500;
+}
+
 function apiError(error: HttpError): { message?: string; type?: string } {
   const body = error.body;
   if (typeof body !== "object" || body === null || !("error" in body)) {
