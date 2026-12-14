@@ -67,6 +67,7 @@ The `setup` command writes this entry:
 | `create_space`                  | Creates a top-level space or a sub-space                                                                     |
 | `rename_space`                  | Renames a space                                                                                              |
 | `delete_space`                  | Deletes an empty space                                                                                       |
+| `move_documents`                | Moves documents into a space                                                                                 |
 
 The tools that only read are `list_documents`, `search_documents`,
 `list_templates`, `get_template` and `list_spaces`. `get_document_content` reads
@@ -85,11 +86,16 @@ on it, which `list_spaces` reports: `view_space_content` to see its documents,
 documents to other documents, and `manage` to rename, move or delete it and to
 create sub-spaces in it.
 
+- Moving a document or a space changes who can see it: people who had it
+  through the old space lose it, and the people the target space is shared with
+  get it.
 - A change in a space that belongs to another company, or sits inside one,
   needs the user's approval, because that company's members see it. The tool
   refuses and asks the model to get the approval; once the user agrees, the
   model calls it again with `user_approved: true`. The tools check every space
   above the one they change for this.
+- `move_documents` moves all the given documents or none, at most 50 per call.
+  A document leaves the space it was in among the company's spaces.
 - `delete_space` only deletes a space with no documents and no sub-spaces.
 - The public API can only show a space's tree and create a sub-space, so the
   space tools use the routes the web app uses (`/workspaces` and `/user`), as

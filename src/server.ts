@@ -15,6 +15,7 @@ import { getTemplateConfig, getTemplateHandler } from "./tools/get-template.js";
 import { listDocumentsConfig, listDocumentsHandler } from "./tools/list-documents.js";
 import { listSpacesConfig, listSpacesHandler } from "./tools/list-spaces.js";
 import { listTemplatesConfig, listTemplatesHandler } from "./tools/list-templates.js";
+import { moveDocumentsConfig, moveDocumentsHandler } from "./tools/move-documents.js";
 import { renameSpaceConfig, renameSpaceHandler } from "./tools/rename-space.js";
 import { searchDocumentsConfig, searchDocumentsHandler } from "./tools/search-documents.js";
 
@@ -51,6 +52,7 @@ export function createServer({ client, appUrl }: ServerDependencies): McpServer 
   server.registerTool("create_space", createSpaceConfig, createSpaceHandler(client, appUrl));
   server.registerTool("rename_space", renameSpaceConfig, renameSpaceHandler(client, appUrl));
   server.registerTool("delete_space", deleteSpaceConfig, deleteSpaceHandler(client));
+  server.registerTool("move_documents", moveDocumentsConfig, moveDocumentsHandler(client, appUrl));
 
   return server;
 }
