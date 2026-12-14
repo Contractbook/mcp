@@ -13,6 +13,10 @@ import { getTemplateConfig, getTemplateHandler } from "./tools/get-template.js";
 import { listDocumentsConfig, listDocumentsHandler } from "./tools/list-documents.js";
 import { listTemplatesConfig, listTemplatesHandler } from "./tools/list-templates.js";
 import { searchDocumentsConfig, searchDocumentsHandler } from "./tools/search-documents.js";
+import {
+  sendDocumentForSignatureConfig,
+  sendDocumentForSignatureHandler,
+} from "./tools/send-document-for-signature.js";
 
 export interface ServerDependencies {
   client: ContractbookClient;
@@ -42,6 +46,11 @@ export function createServer({ client, appUrl }: ServerDependencies): McpServer 
     "create_document_from_template",
     createDocumentFromTemplateConfig,
     createDocumentFromTemplateHandler(client, appUrl),
+  );
+  server.registerTool(
+    "send_document_for_signature",
+    sendDocumentForSignatureConfig,
+    sendDocumentForSignatureHandler(client, appUrl),
   );
 
   return server;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { TemplateDataField } from "../contractbook/client.js";
+import type { CreatedDocumentParty, TemplateDataField } from "../contractbook/client.js";
 
 export const dataFieldTypes = ["text", "number", "date", "select", "checkbox"] as const;
 
@@ -56,6 +56,19 @@ export function formatDataField(field: TemplateDataField) {
     },
     formatting: field.formatting,
   };
+}
+
+export function formatParties(parties: CreatedDocumentParty[] | undefined) {
+  return parties?.map((party) => ({
+    type: party.type,
+    name: party.name,
+    reference: party.reference,
+    signees: party.signees?.map((signee) => ({
+      full_name: signee.full_name,
+      email: signee.email,
+      order: signee.order,
+    })),
+  }));
 }
 
 export function documentUrl(
