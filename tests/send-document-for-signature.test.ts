@@ -12,6 +12,30 @@ const appUrl = "https://app.test";
 const sendPath = `/v3/documents/${documentId}/send`;
 
 const jane = { full_name: "Jane Doe", email: "jane@acme.com" };
+const joe = { full_name: "Joe Bloggs", email: "joe@acme.com" };
+const john = { full_name: "John Roe", email: "john@sender.com" };
+
+function sentDocument(signingOrderMode: string) {
+  return {
+    id: documentId,
+    title: "NDA with ACME",
+    state: "pending",
+    type: "contract",
+    signing_order_mode: signingOrderMode,
+    to_be_signed_by: "owner_and_others",
+    parties: [
+      {
+        type: "company",
+        name: "ACME Inc",
+        signees: [
+          { ...jane, order: 1 },
+          { ...joe, order: 2 },
+        ],
+      },
+      { type: "company", name: "Sender Inc", signees: [{ ...john, order: 0 }] },
+    ],
+  };
+}
 
 async function send(route: Omit<Route, "method" | "path">) {
   const { fetchImpl, requests } = fakeFetch([{ method: "POST", path: sendPath, ...route }]);
@@ -97,6 +121,7 @@ describe("sendDocumentForSignatureHandler", () => {
         type: "contract",
         signing_order_mode: "strict",
         to_be_signed_by: "owner_and_others",
+        next_to_sign: [jane],
         parties: [
           {
             type: "company",
@@ -107,6 +132,35 @@ describe("sendDocumentForSignatureHandler", () => {
         ],
       },
     });
+  });
+
+  it.each(["strict", "grouped"])(
+    "lists only the first signees as next to sign in %s order",
+    async (signingOrderMode) => {
+      const { result } = await send({ response: { document: sentDocument(signingOrderMode) } });
+
+      expect(JSON.parse(result.content[0].text).document.next_to_sign).toEqual([john]);
+    },
+  );
+
+  it("lists every signee of the first group as next to sign", async () => {
+    const document = sentDocument("grouped");
+    document.parties[0].signees[0].order = 0;
+    const { result } = await send({ response: { document } });
+
+    expect(JSON.parse(result.content[0].text).document.next_to_sign).toEqual([jane, john]);
+  });
+
+  it("lists every signee as next to sign in random order", async () => {
+    const { result } = await send({ response: { document: sentDocument("random") } });
+
+    expect(JSON.parse(result.content[0].text).document.next_to_sign).toEqual([jane, joe, john]);
+  });
+
+  it("lists nobody as next to sign when the document has no signees", async () => {
+    const { result } = await send({ response: { document: { id: documentId } } });
+
+    expect(JSON.parse(result.content[0].text).document.next_to_sign).toEqual([]);
   });
 
   it.each([
