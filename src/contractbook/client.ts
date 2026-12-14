@@ -280,8 +280,44 @@ export interface Automation {
   id?: string;
   name?: string;
   published?: boolean;
+  unpublish_reason?: string | null;
+  total_runs?: number;
+  last_execution_status?: string | null;
+  inserted_at?: string;
+  updated_at?: string;
   trigger?: AutomationTrigger | null;
   actions?: AutomationAction[];
+}
+
+export interface ListAutomationsResponse {
+  automations?: Automation[];
+}
+
+export interface AutomationActionRun {
+  id?: string;
+  status?: string;
+  action_output?: Record<string, unknown> | null;
+  execution_details?: Record<string, unknown> | null;
+  action?: AutomationAction | null;
+}
+
+export interface AutomationRun {
+  id?: string;
+  automation_id?: string;
+  status?: string;
+  error_type?: string | null;
+  error_details?: Record<string, unknown> | null;
+  trigger?: AutomationTrigger | null;
+  trigger_input?: Record<string, unknown> | null;
+  trigger_output?: Record<string, unknown> | null;
+  trigger_execution_details?: Record<string, unknown> | null;
+  action_history?: AutomationActionRun[];
+  inserted_at?: string;
+  updated_at?: string;
+}
+
+export interface ListAutomationRunsResponse {
+  automation_history?: AutomationRun[];
 }
 
 export interface AutomationActionsResponse {
@@ -404,6 +440,32 @@ export class ContractbookClient extends HttpClient {
   async listForms(): Promise<ListFormsResponse> {
     const response = await this.request<ListFormsResponse>({
       url: "drafter/automations/questionnaires",
+      method: "GET",
+    });
+    return response.data;
+  }
+
+  /** The automations of the API key's user; the API does not list a colleague's. */
+  async listAutomations(): Promise<ListAutomationsResponse> {
+    const response = await this.request<ListAutomationsResponse>({
+      url: "automations",
+      method: "GET",
+    });
+    return response.data;
+  }
+
+  /** The API returns the 100 most recent runs, newest first, and no more. */
+  async listAutomationRuns(automationId: string): Promise<ListAutomationRunsResponse> {
+    const response = await this.request<ListAutomationRunsResponse>({
+      url: `automations/${automationId}/history`,
+      method: "GET",
+    });
+    return response.data;
+  }
+
+  async getAutomationRun(automationId: string, runId: string): Promise<AutomationRun> {
+    const response = await this.request<AutomationRun>({
+      url: `automations/${automationId}/history/${runId}`,
       method: "GET",
     });
     return response.data;
