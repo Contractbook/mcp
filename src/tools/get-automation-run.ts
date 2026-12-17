@@ -29,7 +29,7 @@ export const getAutomationRunConfig = {
     "url opens this run in Contractbook and automation_url the builder, where the user can fix a step; share both. " +
     "include_data adds what the trigger received and each step produced and recorded, such as an interrupted action's unmet conditions " +
     "or the body a webhook action sent. Its target URL is cut to the origin; header values and a webhook trigger's webhook_id are hidden; " +
-    "anything nested more than 64 levels deep is replaced by a note. " +
+    "data nested deeper than about 60 levels is replaced by a note. " +
     "The trigger's execution_details are left out when they repeat its input. " +
     "That can be large and hold document and contact data; ask for it only if statuses and error do not explain the run.",
   inputSchema: z.object({
@@ -56,16 +56,17 @@ export function getAutomationRunHandler(client: ContractbookClient, appUrl: stri
   return async (args: GetAutomationRunArgs) => {
     try {
       const run = await client.getAutomationRun(args.automation_id, args.run_id);
-      const triggerInput = withoutWebhookId(nonEmpty(run.trigger_input));
-      const triggerDetails = withoutWebhookId(nonEmpty(run.trigger_execution_details));
-      // Relabelled after it is built, so only what is returned is walked: without include_data,
-      // what the trigger received is never touched.
+      const labels = stepLabels(run);
+      // Run data is relabelled before it is cut, measured or compared: relabelling also bounds its
+      // depth, and cutting first could split a placeholder and show part of a step id. Only what
+      // is returned is relabelled, so without include_data what the trigger received is not walked.
+      const label = <Value>(value: Value): Value => withStepLabels(value, labels);
       const result = {
         id: run.id,
         automation_id: run.automation_id,
         status: run.status,
         error_type: run.error_type ?? undefined,
-        error_details: shortenedErrorDetails(run.error_details, MAX_ERROR_LENGTH),
+        error_details: shortenedErrorDetails(label(run.error_details), MAX_ERROR_LENGTH),
         started_at: run.inserted_at,
         updated_at: run.updated_at,
         url: automationHistoryUrl(appUrl, args.automation_id, args.run_id),
@@ -73,14 +74,7 @@ export function getAutomationRunHandler(client: ContractbookClient, appUrl: stri
         trigger: {
           type: run.trigger?.type,
           name: run.trigger?.name ?? undefined,
-          ...(args.include_data && {
-            input: triggerInput,
-            output: nonEmpty(run.trigger_output),
-            // A webhook trigger records what it received as both.
-            execution_details: isDeepStrictEqual(triggerDetails, triggerInput)
-              ? undefined
-              : triggerDetails,
-          }),
+          ...(args.include_data && triggerData(run, label)),
         },
         actions: (run.action_history ?? []).map((step) => ({
           type: step.action?.type,
@@ -92,10 +86,21 @@ export function getAutomationRunHandler(client: ContractbookClient, appUrl: stri
           }),
         })),
       };
-      return jsonResult(withStepLabels(result, stepLabels(run)));
+      return jsonResult(label(result));
     } catch (error) {
       return errorResult(error);
     }
+  };
+}
+
+function triggerData(run: AutomationRun, label: <Value>(value: Value) => Value) {
+  const input = label(withoutWebhookId(nonEmpty(run.trigger_input)));
+  const details = label(withoutWebhookId(nonEmpty(run.trigger_execution_details)));
+  return {
+    input,
+    output: nonEmpty(run.trigger_output),
+    // A webhook trigger records what it received as both.
+    execution_details: isDeepStrictEqual(details, input) ? undefined : details,
   };
 }
 

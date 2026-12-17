@@ -113,7 +113,7 @@ without their steps, so `list_automation_runs` writes `step` there and
 `get_automation_run` also writes `step` for a step that is not in the run, such
 as one removed before it ran. The list also cuts each run's error to about 300
 characters; `get_automation_run` cuts each value of it after 20,000, and
-replaces data nested more than 64 levels deep with a note.
+replaces data nested deeper than about 60 levels with a note.
 
 With `include_data`, `get_automation_run` also returns what a run's steps
 received, produced and sent, which can hold document and contact data and, for

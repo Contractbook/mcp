@@ -220,7 +220,8 @@ describe("getAutomationRunHandler", () => {
     for (let level = 0; level < 3_000; level++) {
       received = { nested: received };
     }
-    const route = runWith({ trigger_input: received });
+    // A webhook trigger stores what it received as both its input and its execution details.
+    const route = runWith({ trigger_input: received, trigger_execution_details: received });
 
     const summary = JSON.parse((await call(route)).content[0].text);
     expect(summary.status).toBe("failure");
@@ -228,13 +229,26 @@ describe("getAutomationRunHandler", () => {
 
     const withData = (await call(route, { include_data: true })).content[0].text;
     expect(JSON.parse(withData).status).toBe("failure");
-    expect(withData).toContain("[nested more than 64 levels deep]");
-    expect(withData).not.toContain(triggerId);
+    expect(JSON.parse(withData).trigger.execution_details).toBeUndefined();
+    expect(withData).toContain("[nested too deep to show]");
   });
 
   it("does not let a crafted resolver hide a step id behind it", async () => {
     const otherStepId = "d0000000-0000-4000-8000-000000000009";
     const details = `{{ list_item:x{{ list_item:${resolverId}:${otherStepId}:document:Price }}`;
+    const result = await call(
+      runWith({ error_type: "invalid_config", error_details: { message: "missing", details } }),
+    );
+
+    expect(JSON.parse(result.content[0].text).error_details.details).toBe(
+      `{{ list_item:x{{ list_item:${resolverId}:step:document:Price }}`,
+    );
+  });
+
+  it("relabels a step id that sits where a long error is cut", async () => {
+    const otherStepId = "d0000000-0000-4000-8000-000000000009";
+    // The cut keeps the first 20,000 characters, so it falls right after the step id.
+    const details = `${"x".repeat(20_000 - "{{ ".length - otherStepId.length)}{{ ${otherStepId}:document:Price }}`;
     const result = await call(
       runWith({ error_type: "invalid_config", error_details: { message: "missing", details } }),
     );
