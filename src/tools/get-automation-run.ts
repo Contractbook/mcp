@@ -28,7 +28,8 @@ export const getAutomationRunConfig = {
     "trigger is the trigger and action N the Nth of actions; step is a step that is not in this run, such as one removed before it. " +
     "url opens this run in Contractbook and automation_url the builder, where the user can fix a step; share both. " +
     "include_data adds what the trigger received and each step produced and recorded, such as an interrupted action's unmet conditions " +
-    "or the body a webhook action sent. Its target URL is cut to the origin; header values and a webhook trigger's webhook_id are hidden. " +
+    "or the body a webhook action sent. Its target URL is cut to the origin; header values and a webhook trigger's webhook_id are hidden; " +
+    "anything nested more than 64 levels deep is replaced by a note. " +
     "The trigger's execution_details are left out when they repeat its input. " +
     "That can be large and hold document and contact data; ask for it only if statuses and error do not explain the run.",
   inputSchema: z.object({
@@ -54,11 +55,12 @@ export type GetAutomationRunArgs = z.infer<typeof getAutomationRunConfig.inputSc
 export function getAutomationRunHandler(client: ContractbookClient, appUrl: string) {
   return async (args: GetAutomationRunArgs) => {
     try {
-      const fetched = await client.getAutomationRun(args.automation_id, args.run_id);
-      const run = withStepLabels(fetched, stepLabels(fetched));
+      const run = await client.getAutomationRun(args.automation_id, args.run_id);
       const triggerInput = withoutWebhookId(nonEmpty(run.trigger_input));
       const triggerDetails = withoutWebhookId(nonEmpty(run.trigger_execution_details));
-      return jsonResult({
+      // Relabelled after it is built, so only what is returned is walked: without include_data,
+      // what the trigger received is never touched.
+      const result = {
         id: run.id,
         automation_id: run.automation_id,
         status: run.status,
@@ -89,7 +91,8 @@ export function getAutomationRunHandler(client: ContractbookClient, appUrl: stri
             execution_details: withoutWebhookSecrets(nonEmpty(step.execution_details)),
           }),
         })),
-      });
+      };
+      return jsonResult(withStepLabels(result, stepLabels(run)));
     } catch (error) {
       return errorResult(error);
     }

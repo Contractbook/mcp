@@ -148,12 +148,17 @@ export function errorDetailsWithin(
 const STEP_ID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gi;
 const UNKNOWN_STEP = "step";
 // The step slot at the start of a placeholder, after an optional list item resolver. Only this
-// short head is matched: the full placeholder pattern has open-ended parts, so on run data with
-// many unclosed "{{ " it scans to the end from each one, which grows with the square of the text.
+// short, bounded head is matched, so the work per "{{ " is fixed: the full placeholder pattern
+// can scan to the end of the text from each unclosed "{{ ". The resolver is matched loosely,
+// not as a UUID, because it may already have been relabelled to `trigger` or `action N`.
 const PLACEHOLDER_STEP_SLOT = new RegExp(
-  String.raw`(\{\{ (?:list_item:[^:}]{1,64}:)?)` + STEP_ID.source + "(?=:)",
+  String.raw`(\{\{ (?:list_item:[^:{}]{1,64}:)?)` + STEP_ID.source + "(?=:)",
   "gi",
 );
+// Run data a webhook received can be nested arbitrarily deep. Below this depth a value is
+// replaced rather than walked, so relabelling never runs out of stack and never misses an id.
+const MAX_DEPTH = 64;
+const TOO_DEEP = `[nested more than ${MAX_DEPTH} levels deep]`;
 
 /**
  * A run names its steps by id: in placeholders such as `{{ <step_id>:document:Price }}`, in the
@@ -174,19 +179,22 @@ export function withStepLabels<Value>(
   return renameIn(value, rename) as Value;
 }
 
-function renameIn(value: unknown, rename: (text: string) => string): unknown {
+function renameIn(value: unknown, rename: (text: string) => string, depth = 0): unknown {
   if (typeof value === "string") {
     return rename(value);
   }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (depth >= MAX_DEPTH) {
+    return TOO_DEEP;
+  }
   if (Array.isArray(value)) {
-    return value.map((item) => renameIn(item, rename));
+    return value.map((item) => renameIn(item, rename, depth + 1));
   }
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [rename(key), renameIn(item, rename)]),
-    );
-  }
-  return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [rename(key), renameIn(item, rename, depth + 1)]),
+  );
 }
 
 export function formatAction(action: AutomationAction) {

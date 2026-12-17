@@ -203,7 +203,7 @@ describe("getAutomationRunHandler", () => {
 
   it("relabels a long run of unclosed placeholders quickly", async () => {
     const otherStepId = "d0000000-0000-4000-8000-000000000009";
-    // About 1 MB: the full placeholder pattern took seconds on a few hundred KB of this.
+    // About 900 KB: the full placeholder pattern took seconds on a few hundred KB of this.
     const details = `{{ ${otherStepId}:a:b `.repeat(20_000);
     const started = performance.now();
     const result = await call(
@@ -212,6 +212,33 @@ describe("getAutomationRunHandler", () => {
 
     expect(performance.now() - started).toBeLessThan(2_000);
     expect(result.content[0].text).toContain("{{ step:a:b ");
+    expect(result.content[0].text).not.toContain(otherStepId);
+  });
+
+  it("returns a run whose trigger received deeply nested data", async () => {
+    let received: Record<string, unknown> = { [triggerId]: "deepest" };
+    for (let level = 0; level < 3_000; level++) {
+      received = { nested: received };
+    }
+    const route = runWith({ trigger_input: received });
+
+    const summary = JSON.parse((await call(route)).content[0].text);
+    expect(summary.status).toBe("failure");
+    expect(summary.trigger.input).toBeUndefined();
+
+    const withData = (await call(route, { include_data: true })).content[0].text;
+    expect(JSON.parse(withData).status).toBe("failure");
+    expect(withData).toContain("[nested more than 64 levels deep]");
+    expect(withData).not.toContain(triggerId);
+  });
+
+  it("does not let a crafted resolver hide a step id behind it", async () => {
+    const otherStepId = "d0000000-0000-4000-8000-000000000009";
+    const details = `{{ list_item:x{{ list_item:${resolverId}:${otherStepId}:document:Price }}`;
+    const result = await call(
+      runWith({ error_type: "invalid_config", error_details: { message: "missing", details } }),
+    );
+
     expect(result.content[0].text).not.toContain(otherStepId);
   });
 
