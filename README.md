@@ -103,10 +103,14 @@ automation in the builder and its run history in the web app. Two limits come
 from the API: it lists the automations of the API key's user, not of the whole
 company, and it serves the 100 most recent runs of an automation.
 
-The read tools do not return a step's config, and the write tools work on any
-unpublished automation of the user, not only on one they created:
-`configure_automation_action` replaces an action's config without having seen
-the old one.
+The read tools return no step configs and no action ids. With `include_data`,
+`get_automation_run` also returns what a run's steps received, produced and
+sent, which can hold document and contact data and, for a webhook action, the
+request body. Of a webhook action's URL it returns only the origin, and it
+hides header values and a webhook trigger's `webhook_id`, since those often
+carry a secret. The write tools work on any unpublished automation of the user,
+not only on one they created: `configure_automation_action` replaces an
+action's config without having seen the old one.
 
 The schemas follow what the web app's builder accepts, not only what the API
 runs: the builder marks a step it cannot validate as unfinished and will not

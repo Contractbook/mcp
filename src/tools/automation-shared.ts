@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { parsePlaceholder, placeholderPattern, type StepConfig } from "../automations/common.js";
 import { checkComparison, comparisonShape } from "../automations/conditions.js";
+import { truncate } from "../contractbook/base-client.js";
 import type {
   AutomationAction,
   AutomationStepVariables,
@@ -94,6 +95,28 @@ export function nonEmpty<Value extends Record<string, unknown>>(
   value: Value | null | undefined,
 ): Value | undefined {
   return value && Object.keys(value).length > 0 ? value : undefined;
+}
+
+/** A failed webhook or integration call stores the whole response body in a run's error. */
+export function shortenedErrorDetails(
+  details: Record<string, unknown> | null | undefined,
+  maxLength: number,
+): Record<string, unknown> | undefined {
+  const present = nonEmpty(details);
+  if (!present) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    Object.entries(present).map(([key, value]) => {
+      const text = typeof value === "string" ? value : JSON.stringify(value);
+      return [
+        key,
+        text.length > maxLength
+          ? `${truncate(text, maxLength)} (${text.length} characters in total)`
+          : value,
+      ];
+    }),
+  );
 }
 
 export function formatAction(action: AutomationAction) {

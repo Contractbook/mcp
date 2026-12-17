@@ -121,31 +121,54 @@ describe("listAutomationRunsHandler", () => {
     expect(body.runs.map((item: { id: string }) => item.id)).toEqual([manyRunId(0), manyRunId(10)]);
   });
 
-  it("says when the API served as many runs as it keeps available", async () => {
-    const body = await call(manyRuns(100), { limit: 1 });
+  it("says when the API served as many runs as it keeps available, also under a filter", async () => {
+    const body = await call(manyRuns(100), { statuses: ["failure"], limit: 1 });
 
     expect(body.checked_runs).toBe(100);
+    expect(body.matching_runs).toBe(10);
     expect(body.older_runs_exist).toBe(true);
   });
 
-  it("shortens a long error and leaves out an error the API does not explain", async () => {
+  it("shortens a long error, says how long it was and leaves out one the API does not explain", async () => {
+    const message = `HTTP Status 500, Response: ${"x".repeat(6000)}`;
+    const response = { body: "z".repeat(600) };
+    const exact = "y".repeat(500);
     const body = await call(
       history([
         run(failedRunId, "failure", {
-          error_type: "integration_request_failure",
-          error_details: { message: `HTTP Status 500, Response: ${"x".repeat(6000)}`, code: 500 },
+          error_type: "integration_bad_request",
+          error_details: { message, response, exact, code: 500 },
         }),
         run(okRunId, "failure", { error_type: "unexpected_error", error_details: null }),
       ]),
     );
 
-    expect(body.runs[0].error_details.message).toHaveLength(501);
-    expect(body.runs[0].error_details.message.endsWith("…")).toBe(true);
-    expect(body.runs[0].error_details.code).toBe(500);
+    const details = body.runs[0].error_details;
+    expect(details.message).toBe(
+      `${message.slice(0, 500)}… (${message.length} characters in total)`,
+    );
+    const responseText = JSON.stringify(response);
+    expect(details.response).toBe(
+      `${responseText.slice(0, 500)}… (${responseText.length} characters in total)`,
+    );
+    expect(details.exact).toBe(exact);
+    expect(details.code).toBe(500);
     expect(body.runs[1].error_type).toBe("unexpected_error");
     expect(body.runs[1]).not.toHaveProperty("error_details");
   });
 
+  it("returns isError for an automation that is not the user's", async () => {
+    const { fetchImpl } = fakeFetch([{ method: "GET", path, status: 404, response: {} }]);
+    const handler = listAutomationRunsHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({ automation_id: automationId });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("HTTP 404");
+  });
+});
+
+describe("listAutomationRunsConfig", () => {
   it("accepts the API's statuses and turns down others and a limit above what it keeps", () => {
     const schema = listAutomationRunsConfig.inputSchema;
     const input = (extra: Record<string, unknown>) =>
@@ -169,15 +192,5 @@ describe("listAutomationRunsHandler", () => {
     expect(input({ statuses: [] })).toBe(false);
     expect(input({ limit: 101 })).toBe(false);
     expect(schema.safeParse({ automation_id: "nope" }).success).toBe(false);
-  });
-
-  it("returns isError for an automation that is not the user's", async () => {
-    const { fetchImpl } = fakeFetch([{ method: "GET", path, status: 404, response: {} }]);
-    const handler = listAutomationRunsHandler(makeClient(fetchImpl), appUrl);
-
-    const result = await handler({ automation_id: automationId });
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("HTTP 404");
   });
 });

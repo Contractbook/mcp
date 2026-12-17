@@ -1,23 +1,30 @@
 import { z } from "zod";
 
 import type { ContractbookClient } from "../contractbook/client.js";
-import { automationHistoryUrl, automationUrl, nonEmpty } from "./automation-shared.js";
+import {
+  automationHistoryUrl,
+  automationUrl,
+  nonEmpty,
+  shortenedErrorDetails,
+} from "./automation-shared.js";
 import { errorResult, jsonResult } from "./shared.js";
+
+const MAX_ERROR_LENGTH = 20_000;
+const HIDDEN = "[hidden]";
 
 export const getAutomationRunConfig = {
   title: "Get Automation Run",
   description:
-    "Returns one run of an automation step by step: the run's status and error, the trigger and the status of every action, in the order they ran. " +
-    "Use it to find out why a run failed. The run's error_type and error_details name the cause, " +
-    "and the failing action is the one with status failure; actions after it have status not_started. " +
-    "If no action has status failure, the trigger failed or the run never reached the actions. " +
-    "An action with status interrupt was stopped by its condition, which is not an error; the actions after it have status skipped. " +
-    "error_details can be missing: Contractbook does not explain an unexpected_error. " +
-    "The actions are shown as they are now, so one that was renamed or removed since the run can look different from when it ran. " +
-    "url opens this run in the automation's history in Contractbook and automation_url opens the automation in the builder, where the user can fix a step; share both. " +
-    "Set include_data to also get what the trigger received, what each step produced and each step's execution details, " +
-    "such as the conditions that stopped an interrupted action. That data can be large and can hold document and contact data, " +
-    "and for webhook steps the request body, so ask for it only when the statuses and the error do not explain the run.",
+    "Returns one run step by step: its status and error, then the trigger and each action in run order with its status. " +
+    `error_type and error_details give the cause; error_details is cut after ${MAX_ERROR_LENGTH} characters and can be missing. ` +
+    "In a failed run the failing action has status failure and later ones not_started; " +
+    "if none failed, the trigger failed or the run never reached the actions. " +
+    "interrupt means a condition stopped the run, not an error; later actions are then skipped. " +
+    "Steps show their current names, also an action since removed from the builder. " +
+    "url opens this run in Contractbook and automation_url the builder, where the user can fix a step; share both. " +
+    "include_data adds what the trigger received and each step produced and recorded, such as an interrupted action's unmet conditions " +
+    "or the body a webhook action sent. Its target URL is cut to the origin; header values and a webhook trigger's webhook_id are hidden. " +
+    "That can be large and hold document and contact data; ask for it only if statuses and error do not explain the run.",
   inputSchema: z.object({
     automation_id: z.uuid().describe("Automation ID, from list_automations"),
     run_id: z.uuid().describe("Run ID, from list_automation_runs"),
@@ -25,7 +32,7 @@ export const getAutomationRunConfig = {
       .boolean()
       .optional()
       .describe(
-        "Also return the trigger's input and the output and execution details of the trigger and of each action. Default false",
+        "Also return what the trigger received and what each step produced and recorded (default false)",
       ),
   }),
   annotations: {
@@ -36,6 +43,8 @@ export const getAutomationRunConfig = {
 
 export type GetAutomationRunArgs = z.infer<typeof getAutomationRunConfig.inputSchema>;
 
+// Steps carry no ids: an action id would invite configure_automation_action on a config no
+// tool has shown, and the order of the steps already says which one failed.
 export function getAutomationRunHandler(client: ContractbookClient, appUrl: string) {
   return async (args: GetAutomationRunArgs) => {
     try {
@@ -45,29 +54,27 @@ export function getAutomationRunHandler(client: ContractbookClient, appUrl: stri
         automation_id: run.automation_id,
         status: run.status,
         error_type: run.error_type ?? undefined,
-        error_details: nonEmpty(run.error_details),
+        error_details: shortenedErrorDetails(run.error_details, MAX_ERROR_LENGTH),
         started_at: run.inserted_at,
         updated_at: run.updated_at,
         url: automationHistoryUrl(appUrl, args.automation_id, args.run_id),
         automation_url: automationUrl(appUrl, args.automation_id),
         trigger: {
-          id: run.trigger?.id,
           type: run.trigger?.type,
           name: run.trigger?.name ?? undefined,
           ...(args.include_data && {
-            input: nonEmpty(run.trigger_input),
+            input: withoutWebhookId(nonEmpty(run.trigger_input)),
             output: nonEmpty(run.trigger_output),
-            execution_details: nonEmpty(run.trigger_execution_details),
+            execution_details: withoutWebhookId(nonEmpty(run.trigger_execution_details)),
           }),
         },
         actions: (run.action_history ?? []).map((step) => ({
-          id: step.action?.id,
           type: step.action?.type,
           name: step.action?.name ?? undefined,
           status: step.status,
           ...(args.include_data && {
             output: nonEmpty(step.action_output),
-            execution_details: withoutHeaderValues(nonEmpty(step.execution_details)),
+            execution_details: withoutWebhookSecrets(nonEmpty(step.execution_details)),
           }),
         })),
       });
@@ -77,15 +84,36 @@ export function getAutomationRunHandler(client: ContractbookClient, appUrl: stri
   };
 }
 
-/** A webhook action stores the headers it sent, and those often carry a credential. */
-function withoutHeaderValues(details: Record<string, unknown> | undefined) {
-  if (!details || !Array.isArray(details.additional_headers)) {
+/** A webhook trigger's id is the path of the URL that starts the automation, which needs no key. */
+function withoutWebhookId(data: Record<string, unknown> | undefined) {
+  return data && "webhook_id" in data ? { ...data, webhook_id: HIDDEN } : data;
+}
+
+/**
+ * A webhook action stores the URL and the headers it sent. Slack, Teams and Zapier put their
+ * secret in the URL's path and headers often carry a credential, so only the URL's origin and
+ * the header names are kept.
+ */
+function withoutWebhookSecrets(details: Record<string, unknown> | undefined) {
+  if (!details) {
     return details;
   }
   return {
     ...details,
-    additional_headers: details.additional_headers.map((header: unknown) =>
-      Array.isArray(header) ? [header[0], "[hidden]"] : "[hidden]",
-    ),
+    ...(typeof details.url === "string" && { url: originOf(details.url) }),
+    ...(Array.isArray(details.additional_headers) && {
+      additional_headers: details.additional_headers.map((header: unknown) =>
+        Array.isArray(header) ? [header[0], HIDDEN] : HIDDEN,
+      ),
+    }),
   };
+}
+
+function originOf(url: string): string {
+  try {
+    const { origin } = new URL(url);
+    return origin === "null" ? HIDDEN : origin;
+  } catch {
+    return HIDDEN;
+  }
 }

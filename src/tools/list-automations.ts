@@ -11,24 +11,21 @@ export const listAutomationsConfig = {
   title: "List Automations",
   description:
     "Lists the user's automations with how each one is doing: whether it is published, how many times it has run and the status of its last run. " +
-    "Covers the automations of the user the API key belongs to, not those of colleagues in the same company. " +
-    "last_run_status is success, failure, started (running, or stuck if the automation has not run for a long time), " +
-    "skipped or partial_success (a condition stopped the run before or after some actions, which is not an error), " +
-    "or execution_threshold_exceeded (the automation ran too often and was stopped). " +
+    "Covers the automations of the API key's user, not those of colleagues. " +
+    "last_run_status is a run status as explained in list_automation_runs, where a run's started_at tells a running run from a stuck one. " +
     "unpublish_reason tells why an unpublished automation is off: manual (the user turned it off), " +
     "circuit_breaker (Contractbook turned it off after it ran too often) or integration_disconnected (the integration it uses was disconnected). " +
-    "Each automation has a url that opens it in Contractbook's builder and a history_url that opens its run history; share them so the user can click through. " +
+    "url opens an automation in Contractbook's builder and history_url its run history; share them so the user can click through. " +
     "Publishing and unpublishing are done by the user in the builder, not through these tools. " +
-    "Only the last run is reported here, so an automation whose last run succeeded can still have failed earlier: " +
-    "use list_automation_runs to check its recent runs and get_automation_run to see why one failed. " +
-    "total is the number of automations the user has, also when only_problems returns fewer.",
+    "Only the last run is reported, so an automation can have failed before it: list_automation_runs shows its recent runs. " +
+    "total counts all the user's automations, also when only_problems returns fewer.",
   inputSchema: z.object({
     only_problems: z
       .boolean()
       .optional()
       .describe(
         "Return only automations whose last run failed or that Contractbook turned off (circuit_breaker, integration_disconnected). " +
-          "A run that is stuck in started is not counted. Default false",
+          "A run left in started is not counted (default false)",
       ),
   }),
   annotations: {
