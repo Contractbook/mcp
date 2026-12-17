@@ -104,7 +104,9 @@ from the API: it lists the automations of the API key's user, not of the whole
 company, and it serves the 100 most recent runs of an automation.
 
 The read tools return no action ids, and no step configs beyond the unmet
-conditions an interrupted condition records. A run names steps by id inside its
+conditions an interrupted condition records. This keeps a model from editing a
+step it was never shown; it is not a barrier, because `add_automation_action`
+returns the ids of the actions before the one it adds. A run names steps by id inside its
 data, in placeholders such as `{{ <step_id>:document:Price }}` and in the keys of
 step outputs, so `get_automation_run` writes each step's place in the run
 instead: `trigger`, `action 1`, `action 2`, and so on. The API lists runs
