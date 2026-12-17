@@ -25,7 +25,7 @@ export const getAutomationRunConfig = {
     "interrupt means a condition stopped the run, not an error; later actions are then skipped. " +
     "Steps show their current names, also an action since removed from the builder. " +
     "A step is named by its place in the run, not its id: in a placeholder such as {{ action 1:document:Price }}, " +
-    "trigger is the trigger and action N the Nth of actions. " +
+    "trigger is the trigger and action N the Nth of actions; step is a step that is not in this run, such as one removed before it. " +
     "url opens this run in Contractbook and automation_url the builder, where the user can fix a step; share both. " +
     "include_data adds what the trigger received and each step produced and recorded, such as an interrupted action's unmet conditions " +
     "or the body a webhook action sent. Its target URL is cut to the origin; header values and a webhook trigger's webhook_id are hidden. " +

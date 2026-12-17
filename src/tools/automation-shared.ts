@@ -147,6 +147,13 @@ export function errorDetailsWithin(
 
 const STEP_ID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gi;
 const UNKNOWN_STEP = "step";
+// The step slot at the start of a placeholder, after an optional list item resolver. Only this
+// short head is matched: the full placeholder pattern has open-ended parts, so on run data with
+// many unclosed "{{ " it scans to the end from each one, which grows with the square of the text.
+const PLACEHOLDER_STEP_SLOT = new RegExp(
+  String.raw`(\{\{ (?:list_item:[^:}]{1,64}:)?)` + STEP_ID.source + "(?=:)",
+  "gi",
+);
 
 /**
  * A run names its steps by id: in placeholders such as `{{ <step_id>:document:Price }}`, in the
@@ -163,11 +170,7 @@ export function withStepLabels<Value>(
   const rename = (text: string) =>
     text
       .replace(STEP_ID, (id) => byId.get(id.toLowerCase()) ?? id)
-      .replace(placeholderPattern, (found) => {
-        const parts = parsePlaceholder(found);
-        const item = parts?.resolverId ? `list_item:${parts.resolverId}:` : "";
-        return parts ? `{{ ${item}${UNKNOWN_STEP}:${parts.entity}:${parts.field} }}` : found;
-      });
+      .replace(PLACEHOLDER_STEP_SLOT, (_found, head: string) => `${head}${UNKNOWN_STEP}`);
   return renameIn(value, rename) as Value;
 }
 

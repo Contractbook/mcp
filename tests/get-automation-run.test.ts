@@ -201,6 +201,20 @@ describe("getAutomationRunHandler", () => {
     expect(result.content[0].text).not.toContain(otherStepId);
   });
 
+  it("relabels a long run of unclosed placeholders quickly", async () => {
+    const otherStepId = "d0000000-0000-4000-8000-000000000009";
+    // About 1 MB: the full placeholder pattern took seconds on a few hundred KB of this.
+    const details = `{{ ${otherStepId}:a:b `.repeat(20_000);
+    const started = performance.now();
+    const result = await call(
+      runWith({ error_type: "invalid_config", error_details: { message: "missing", details } }),
+    );
+
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(result.content[0].text).toContain("{{ step:a:b ");
+    expect(result.content[0].text).not.toContain(otherStepId);
+  });
+
   it("keeps only the origin of a webhook action's URL and the names of its headers", async () => {
     const result = await call(runRoute, { include_data: true });
 
