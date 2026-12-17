@@ -119,6 +119,73 @@ export function shortenedErrorDetails(
   );
 }
 
+/**
+ * Cuts the values of a run's error until the whole error, as JSON, fits in maxLength characters,
+ * so a list of runs stays small however large, and however escaped, each run's error is.
+ */
+export function errorDetailsWithin(
+  details: Record<string, unknown> | null | undefined,
+  maxLength: number,
+): Record<string, unknown> | undefined {
+  const present = nonEmpty(details);
+  if (!present || JSON.stringify(present).length <= maxLength) {
+    return present;
+  }
+  // Cutting each value to maxLength characters cannot fit; search for about the longest cut that does.
+  let fits = 0;
+  let tooLong = maxLength;
+  while (tooLong - fits > 1) {
+    const middle = Math.floor((fits + tooLong) / 2);
+    if (JSON.stringify(shortenedErrorDetails(present, middle)).length <= maxLength) {
+      fits = middle;
+    } else {
+      tooLong = middle;
+    }
+  }
+  return shortenedErrorDetails(present, fits);
+}
+
+const STEP_ID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gi;
+const UNKNOWN_STEP = "step";
+
+/**
+ * A run names its steps by id: in placeholders such as `{{ <step_id>:document:Price }}`, in the
+ * keys of step outputs and in the conditions a condition records. An action id would invite
+ * configure_automation_action on a config no read tool has shown, so each step in `labels` is
+ * named by its label instead, in every string and key, and any other step id in a placeholder
+ * becomes `step`.
+ */
+export function withStepLabels<Value>(
+  value: Value,
+  labels: ReadonlyMap<string, string> = new Map(),
+): Value {
+  const byId = new Map([...labels].map(([id, label]) => [id.toLowerCase(), label]));
+  const rename = (text: string) =>
+    text
+      .replace(STEP_ID, (id) => byId.get(id.toLowerCase()) ?? id)
+      .replace(placeholderPattern, (found) => {
+        const parts = parsePlaceholder(found);
+        const item = parts?.resolverId ? `list_item:${parts.resolverId}:` : "";
+        return parts ? `{{ ${item}${UNKNOWN_STEP}:${parts.entity}:${parts.field} }}` : found;
+      });
+  return renameIn(value, rename) as Value;
+}
+
+function renameIn(value: unknown, rename: (text: string) => string): unknown {
+  if (typeof value === "string") {
+    return rename(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => renameIn(item, rename));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [rename(key), renameIn(item, rename)]),
+    );
+  }
+  return value;
+}
+
 export function formatAction(action: AutomationAction) {
   return {
     id: action.id,

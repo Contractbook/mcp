@@ -103,14 +103,24 @@ automation in the builder and its run history in the web app. Two limits come
 from the API: it lists the automations of the API key's user, not of the whole
 company, and it serves the 100 most recent runs of an automation.
 
-The read tools return no step configs and no action ids. With `include_data`,
-`get_automation_run` also returns what a run's steps received, produced and
-sent, which can hold document and contact data and, for a webhook action, the
-request body. Of a webhook action's URL it returns only the origin, and it
-hides header values and a webhook trigger's `webhook_id`, since those often
-carry a secret. The write tools work on any unpublished automation of the user,
-not only on one they created: `configure_automation_action` replaces an
-action's config without having seen the old one.
+The read tools return no action ids, and no step configs beyond the unmet
+conditions an interrupted condition records. A run names steps by id inside its
+data, in placeholders such as `{{ <step_id>:document:Price }}` and in the keys of
+step outputs, so `get_automation_run` writes each step's place in the run
+instead: `trigger`, `action 1`, `action 2`, and so on. The API lists runs
+without their steps, so `list_automation_runs` writes `step` there and
+`get_automation_run` tells which one it is. The list also cuts each run's
+error to about 300 characters; `get_automation_run` cuts each value of it after
+20,000.
+
+With `include_data`, `get_automation_run` also returns what a run's steps
+received, produced and sent, which can hold document and contact data and, for
+a webhook action, the request body. Of a webhook action's URL it returns only
+the origin, and it hides header values and a webhook trigger's `webhook_id`,
+since those often carry a secret. The write tools work on any unpublished
+automation of the user, not only on one they created:
+`configure_automation_action` replaces an action's config without having seen
+the old one.
 
 The schemas follow what the web app's builder accepts, not only what the API
 runs: the builder marks a step it cannot validate as unfinished and will not

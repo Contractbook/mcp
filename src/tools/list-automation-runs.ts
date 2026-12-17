@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 import type { ContractbookClient } from "../contractbook/client.js";
-import { automationHistoryUrl, automationUrl, shortenedErrorDetails } from "./automation-shared.js";
+import {
+  automationHistoryUrl,
+  automationUrl,
+  errorDetailsWithin,
+  withStepLabels,
+} from "./automation-shared.js";
 import { errorResult, jsonResult } from "./shared.js";
 
 const automationRunStatuses = [
@@ -15,7 +20,8 @@ const automationRunStatuses = [
 
 /** The API serves this many runs of an automation and no more. */
 const SERVED_RUNS = 100;
-const MAX_LISTED_ERROR_LENGTH = 500;
+/** For a run's whole error_details as JSON, so 100 runs that failed alike stay small. */
+const MAX_LISTED_ERROR_LENGTH = 300;
 
 export const listAutomationRunsConfig = {
   title: "List Automation Runs",
@@ -24,9 +30,10 @@ export const listAutomationRunsConfig = {
     `Contractbook serves only the ${SERVED_RUNS} most recent runs: older_runs_exist says when there may be more, ` +
     "and then no failure among them does not mean the automation never failed. " +
     "Run statuses: success; failure; started (running, or stuck if it started long ago); " +
-    "skipped (a condition stopped the run before any action) and partial_success (after some actions), neither an error; " +
+    "skipped (a condition stopped the run before any action other than a condition ran) and partial_success (after some had), neither an error; " +
     "execution_threshold_exceeded (the automation ran too often and was stopped). " +
-    "error_details is shortened here. get_automation_run with a run's id returns more of it and shows which step failed. " +
+    `Each run's error_details is cut here to about ${MAX_LISTED_ERROR_LENGTH} characters in all, saying how long a cut value was, ` +
+    "and a step id in it is written step. get_automation_run with a run's id returns more of it and names the step that failed. " +
     "checked_runs and status_counts cover every run served, matching_runs those that pass statuses, of which runs holds up to limit. " +
     "history_url opens the run history in Contractbook, each run's url that run, and automation_url the builder.",
   inputSchema: z.object({
@@ -71,7 +78,11 @@ export function listAutomationRunsHandler(client: ContractbookClient, appUrl: st
           id: run.id,
           status: run.status,
           error_type: run.error_type ?? undefined,
-          error_details: shortenedErrorDetails(run.error_details, MAX_LISTED_ERROR_LENGTH),
+          // The API lists runs without their steps, so a step here cannot be named by its place.
+          error_details: errorDetailsWithin(
+            withStepLabels(run.error_details),
+            MAX_LISTED_ERROR_LENGTH,
+          ),
           started_at: run.inserted_at,
           updated_at: run.updated_at,
           url: run.id && automationHistoryUrl(appUrl, args.automation_id, run.id),

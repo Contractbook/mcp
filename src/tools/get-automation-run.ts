@@ -1,11 +1,14 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { z } from "zod";
 
-import type { ContractbookClient } from "../contractbook/client.js";
+import type { AutomationRun, ContractbookClient } from "../contractbook/client.js";
 import {
   automationHistoryUrl,
   automationUrl,
   nonEmpty,
   shortenedErrorDetails,
+  withStepLabels,
 } from "./automation-shared.js";
 import { errorResult, jsonResult } from "./shared.js";
 
@@ -16,14 +19,17 @@ export const getAutomationRunConfig = {
   title: "Get Automation Run",
   description:
     "Returns one run step by step: its status and error, then the trigger and each action in run order with its status. " +
-    `error_type and error_details give the cause; error_details is cut after ${MAX_ERROR_LENGTH} characters and can be missing. ` +
+    `error_type and error_details give the cause; error_details can be missing, and each of its values is cut after ${MAX_ERROR_LENGTH} characters. ` +
     "In a failed run the failing action has status failure and later ones not_started; " +
     "if none failed, the trigger failed or the run never reached the actions. " +
     "interrupt means a condition stopped the run, not an error; later actions are then skipped. " +
     "Steps show their current names, also an action since removed from the builder. " +
+    "A step is named by its place in the run, not its id: in a placeholder such as {{ action 1:document:Price }}, " +
+    "trigger is the trigger and action N the Nth of actions. " +
     "url opens this run in Contractbook and automation_url the builder, where the user can fix a step; share both. " +
     "include_data adds what the trigger received and each step produced and recorded, such as an interrupted action's unmet conditions " +
     "or the body a webhook action sent. Its target URL is cut to the origin; header values and a webhook trigger's webhook_id are hidden. " +
+    "The trigger's execution_details are left out when they repeat its input. " +
     "That can be large and hold document and contact data; ask for it only if statuses and error do not explain the run.",
   inputSchema: z.object({
     automation_id: z.uuid().describe("Automation ID, from list_automations"),
@@ -43,12 +49,15 @@ export const getAutomationRunConfig = {
 
 export type GetAutomationRunArgs = z.infer<typeof getAutomationRunConfig.inputSchema>;
 
-// Steps carry no ids: an action id would invite configure_automation_action on a config no
-// tool has shown, and the order of the steps already says which one failed.
+// Steps carry no ids, and an id inside the run's data is replaced by the step's place in the run
+// (see withStepLabels): the order of the steps already says which one failed.
 export function getAutomationRunHandler(client: ContractbookClient, appUrl: string) {
   return async (args: GetAutomationRunArgs) => {
     try {
-      const run = await client.getAutomationRun(args.automation_id, args.run_id);
+      const fetched = await client.getAutomationRun(args.automation_id, args.run_id);
+      const run = withStepLabels(fetched, stepLabels(fetched));
+      const triggerInput = withoutWebhookId(nonEmpty(run.trigger_input));
+      const triggerDetails = withoutWebhookId(nonEmpty(run.trigger_execution_details));
       return jsonResult({
         id: run.id,
         automation_id: run.automation_id,
@@ -63,9 +72,12 @@ export function getAutomationRunHandler(client: ContractbookClient, appUrl: stri
           type: run.trigger?.type,
           name: run.trigger?.name ?? undefined,
           ...(args.include_data && {
-            input: withoutWebhookId(nonEmpty(run.trigger_input)),
+            input: triggerInput,
             output: nonEmpty(run.trigger_output),
-            execution_details: withoutWebhookId(nonEmpty(run.trigger_execution_details)),
+            // A webhook trigger records what it received as both.
+            execution_details: isDeepStrictEqual(triggerDetails, triggerInput)
+              ? undefined
+              : triggerDetails,
           }),
         },
         actions: (run.action_history ?? []).map((step) => ({
@@ -82,6 +94,20 @@ export function getAutomationRunHandler(client: ContractbookClient, appUrl: stri
       return errorResult(error);
     }
   };
+}
+
+/** The run's own steps, named by their place in it: the trigger, then action 1, action 2, ... */
+function stepLabels(run: AutomationRun): Map<string, string> {
+  const labels = new Map<string, string>();
+  if (run.trigger?.id) {
+    labels.set(run.trigger.id, "trigger");
+  }
+  for (const [index, step] of (run.action_history ?? []).entries()) {
+    if (step.action?.id) {
+      labels.set(step.action.id, `action ${index + 1}`);
+    }
+  }
+  return labels;
 }
 
 /** A webhook trigger's id is the path of the URL that starts the automation, which needs no key. */

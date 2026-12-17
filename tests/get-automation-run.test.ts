@@ -8,6 +8,7 @@ import {
   automationId,
   firstActionId,
   newActionId,
+  resolverId,
   triggerId,
 } from "./helpers/automation-fixtures.js";
 import { failedRunId, failure, run, runUrl } from "./helpers/automation-run-fixtures.js";
@@ -18,12 +19,13 @@ const appUrl = "https://app.test";
 const path = `/automations/${automationId}/history/${failedRunId}`;
 const trigger = { id: triggerId, type: "contract_signed", name: null, config: {} };
 const webhookUrl = "https://hooks.example.com/services/T0/B0/url-secret?token=query-secret";
+const stepIds = [triggerId, firstActionId, newActionId];
 
 function webhookStep(url: string) {
   return {
     id: "b0000000-0000-4000-8000-000000000001",
     status: "success",
-    action_output: { sent: true },
+    action_output: {},
     execution_details: {
       url,
       fields: { deal: "42" },
@@ -106,7 +108,7 @@ describe("getAutomationRunHandler", () => {
         { type: "hubspot_update_deal", status: "failure" },
       ],
     });
-    for (const stepId of [firstActionId, newActionId, triggerId]) {
+    for (const stepId of stepIds) {
       expect(result.content[0].text).not.toContain(stepId);
     }
     expect(result.content[0].text).not.toContain("secret");
@@ -117,13 +119,86 @@ describe("getAutomationRunHandler", () => {
     const result = await call(runRoute, { include_data: true });
 
     const body = JSON.parse(result.content[0].text);
-    expect(body.trigger.input).toEqual({ document_id: "doc-1" });
-    expect(body.trigger.output).toEqual({ document: { id: "doc-1" } });
-    expect(body.trigger.execution_details).toEqual({ payload: { secret: "from the caller" } });
-    expect(body.actions[0].output).toEqual({ sent: true });
+    expect(body.trigger.input).toEqual({ contract_id: "doc-1" });
+    expect(body.trigger.output).toEqual({
+      "{{ trigger:document:id }}": "doc-1",
+      "{{ trigger:document:title }}": "Lease",
+    });
+    expect(body.trigger.execution_details).toEqual({ signature_level: "final" });
+    expect(body.actions[0]).not.toHaveProperty("output");
     expect(body.actions[1]).not.toHaveProperty("output");
     expect(body.actions[1]).not.toHaveProperty("execution_details");
-    expect(result.content[0].text).not.toContain(firstActionId);
+    for (const stepId of stepIds) {
+      expect(result.content[0].text).not.toContain(stepId);
+    }
+  });
+
+  it("names each step by its place in the run where the run's data names it by id", async () => {
+    // A condition reads a field that was removed from the template of the draft action 1 made.
+    const price = `{{ ${firstActionId}:document:Price }}`;
+    const missingPrice = {
+      error_type: "invalid_config",
+      error_details: {
+        message: "The variable document:Price is no longer available",
+        details: price,
+      },
+      action_history: [
+        {
+          id: "b0000000-0000-4000-8000-000000000006",
+          status: "success",
+          action_output: {
+            [`{{ ${firstActionId}:document:id }}`]: "doc-2",
+            [`{{ ${firstActionId}:document:title }}`]: "Lease",
+            [`${firstActionId}:document.party`]: [{ email: "ola@example.com" }],
+          },
+          execution_details: {},
+          action: { id: firstActionId, type: "create_draft", action_order: 1, name: null },
+        },
+        {
+          id: "b0000000-0000-4000-8000-000000000007",
+          status: "failure",
+          action_output: {},
+          execution_details: {},
+          action: { id: newActionId, type: "only_continue_if", action_order: 2, name: null },
+        },
+      ],
+    };
+
+    const plain = await call(runWith(missingPrice));
+    const withData = await call(runWith(missingPrice), { include_data: true });
+
+    expect(JSON.parse(plain.content[0].text).error_details).toEqual({
+      message: "The variable document:Price is no longer available",
+      details: "{{ action 1:document:Price }}",
+    });
+    const body = JSON.parse(withData.content[0].text);
+    expect(body.trigger.output).toHaveProperty(["{{ trigger:document:id }}"], "doc-1");
+    expect(body.actions[0].output).toEqual({
+      "{{ action 1:document:id }}": "doc-2",
+      "{{ action 1:document:title }}": "Lease",
+      "action 1:document.party": [{ email: "ola@example.com" }],
+    });
+    for (const text of [plain.content[0].text, withData.content[0].text]) {
+      for (const stepId of stepIds) {
+        expect(text).not.toContain(stepId);
+      }
+    }
+  });
+
+  it("writes step for a step id the run does not define and keeps a list item's resolver", async () => {
+    const otherStepId = "d0000000-0000-4000-8000-000000000009";
+    const details = [
+      `{{ list_item:${resolverId}:${triggerId.toUpperCase()}:document.party:email }}`,
+      `{{ ${otherStepId}:document:Price }}`,
+    ].join(" and ");
+    const result = await call(
+      runWith({ error_type: "invalid_config", error_details: { message: "missing", details } }),
+    );
+
+    expect(JSON.parse(result.content[0].text).error_details.details).toBe(
+      `{{ list_item:${resolverId}:trigger:document.party:email }} and {{ step:document:Price }}`,
+    );
+    expect(result.content[0].text).not.toContain(otherStepId);
   });
 
   it("keeps only the origin of a webhook action's URL and the names of its headers", async () => {
@@ -155,7 +230,7 @@ describe("getAutomationRunHandler", () => {
     expect(origins).toEqual(["https://hooks.example.com:8443", "[hidden]", "[hidden]"]);
   });
 
-  it("hides the id in the URL that starts a webhook trigger and keeps what it received", async () => {
+  it("hides the id in the URL that starts a webhook trigger and returns what it received once", async () => {
     const received = {
       webhook_id: "e0000000-0000-4000-8000-0000000000aa",
       payload: { customer: { email: "ola@example.com" } },
@@ -173,21 +248,22 @@ describe("getAutomationRunHandler", () => {
 
     const body = JSON.parse(result.content[0].text);
     expect(body.trigger.input).toEqual({ ...received, webhook_id: "[hidden]" });
-    expect(body.trigger.execution_details).toEqual({ ...received, webhook_id: "[hidden]" });
+    expect(body.trigger).not.toHaveProperty("execution_details");
     expect(result.content[0].text).not.toContain(received.webhook_id);
+    expect(result.content[0].text.split("ola@example.com")).toHaveLength(2);
   });
 
-  it("returns the execution details of other actions as they are, such as unmet conditions", async () => {
+  it("returns the execution details of other actions, such as unmet conditions, naming their steps", async () => {
+    const condition = {
+      variable_type: "text",
+      operator: "is_equal_to",
+      arguments: ["NDA"],
+      resolved_variable: "Lease",
+      resolved_arguments: ["NDA"],
+    };
     const unmet = {
       unmet_conditions: [
-        {
-          variable_placeholder: `{{ ${triggerId}:document:title }}`,
-          variable_type: "text",
-          operator: "is_equal_to",
-          arguments: ["NDA"],
-          resolved_variable: "Lease",
-          resolved_arguments: ["NDA"],
-        },
+        { variable_placeholder: `{{ ${triggerId}:document:title }}`, ...condition },
       ],
     };
     const result = await call(
@@ -219,28 +295,32 @@ describe("getAutomationRunHandler", () => {
     expect(body.actions[0]).toEqual({
       type: "only_continue_if",
       status: "interrupt",
-      execution_details: unmet,
+      execution_details: {
+        unmet_conditions: [{ variable_placeholder: "{{ trigger:document:title }}", ...condition }],
+      },
     });
     expect(body.actions[1]).toEqual({ type: "share_document", status: "skipped" });
   });
 
-  it("returns an error in full that list_automation_runs shortens", async () => {
-    const message = `HTTP Status 500, Response: ${"x".repeat(6000)}`;
+  it("returns a value of an error of up to 20000 characters in full", async () => {
+    const message = `HTTP Status 500, Response: ${"x".repeat(20_000 - 27)}`;
     const result = await call(
       runWith({ error_type: "integration_bad_request", error_details: { message } }),
     );
 
+    expect(message).toHaveLength(20_000);
     expect(JSON.parse(result.content[0].text).error_details).toEqual({ message });
   });
 
-  it("cuts a very long error and says how long it was", async () => {
-    const message = `HTTP Status 502, Response: <html>${"x".repeat(30_000)}</html>`;
+  it("cuts a longer value of an error and says how long it was", async () => {
+    const message = `HTTP Status 502, Response: <html>${"x".repeat(20_001 - 40)}</html>`;
     const result = await call(
       runWith({ error_type: "integration_bad_request", error_details: { message } }),
     );
 
+    expect(message).toHaveLength(20_001);
     const cut = JSON.parse(result.content[0].text).error_details.message;
-    expect(cut).toBe(`${message.slice(0, 20_000)}… (${message.length} characters in total)`);
+    expect(cut).toBe(`${message.slice(0, 20_000)}… (20001 characters in total)`);
   });
 
   it("returns a run whose trigger failed, with no error details and no action that failed", async () => {

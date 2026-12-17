@@ -4,7 +4,7 @@ import {
   listAutomationRunsConfig,
   listAutomationRunsHandler,
 } from "../src/tools/list-automation-runs.js";
-import { automationId } from "./helpers/automation-fixtures.js";
+import { automationId, firstActionId, resolverId } from "./helpers/automation-fixtures.js";
 import {
   failedRunId,
   failure,
@@ -93,7 +93,8 @@ describe("listAutomationRunsHandler", () => {
     const result = await handler({ automation_id: automationId });
 
     expect(result.content[0].text).not.toContain("doc-1");
-    expect(result.content[0].text).not.toContain("secret");
+    expect(result.content[0].text).not.toContain("Lease");
+    expect(result.content[0].text).not.toContain("signature_level");
   });
 
   it("filters by status and still counts every run it checked", async () => {
@@ -109,6 +110,7 @@ describe("listAutomationRunsHandler", () => {
     const body = await call(manyRuns(30));
 
     expect(body.checked_runs).toBe(30);
+    expect(body.older_runs_exist).toBe(false);
     expect(body.matching_runs).toBe(30);
     expect(body.runs).toHaveLength(20);
     expect(body.runs[0].id).toBe(manyRunId(0));
@@ -129,32 +131,95 @@ describe("listAutomationRunsHandler", () => {
     expect(body.older_runs_exist).toBe(true);
   });
 
-  it("shortens a long error, says how long it was and leaves out one the API does not explain", async () => {
+  it("cuts a run's error to 300 characters of JSON and says how long it was", async () => {
     const message = `HTTP Status 500, Response: ${"x".repeat(6000)}`;
-    const response = { body: "z".repeat(600) };
-    const exact = "y".repeat(500);
     const body = await call(
       history([
         run(failedRunId, "failure", {
           error_type: "integration_bad_request",
-          error_details: { message, response, exact, code: 500 },
+          error_details: { message },
         }),
         run(okRunId, "failure", { error_type: "unexpected_error", error_details: null }),
       ]),
     );
 
     const details = body.runs[0].error_details;
-    expect(details.message).toBe(
-      `${message.slice(0, 500)}… (${message.length} characters in total)`,
-    );
-    const responseText = JSON.stringify(response);
-    expect(details.response).toBe(
-      `${responseText.slice(0, 500)}… (${responseText.length} characters in total)`,
-    );
-    expect(details.exact).toBe(exact);
-    expect(details.code).toBe(500);
+    const suffix = `… (${message.length} characters in total)`;
+    const kept = 300 - JSON.stringify({ message: suffix }).length;
+    expect(details).toEqual({ message: `${message.slice(0, kept)}${suffix}` });
+    expect(JSON.stringify(details)).toHaveLength(300);
     expect(body.runs[1].error_type).toBe("unexpected_error");
     expect(body.runs[1]).not.toHaveProperty("error_details");
+  });
+
+  it("returns an error of up to 300 characters of JSON whole", async () => {
+    const padding = 300 - JSON.stringify({ message: "", code: 500 }).length;
+    const fits = { message: "y".repeat(padding), code: 500 };
+    const overBy1 = { message: "y".repeat(padding + 1), code: 500 };
+    const body = await call(
+      history([
+        run(failedRunId, "failure", { error_type: "integration_bad_request", error_details: fits }),
+        run(okRunId, "failure", { error_type: "integration_bad_request", error_details: overBy1 }),
+      ]),
+    );
+
+    expect(JSON.stringify(fits)).toHaveLength(300);
+    expect(body.runs[0].error_details).toEqual(fits);
+    expect(body.runs[1].error_details.message).toMatch(
+      new RegExp(`… \\(${padding + 1} characters in total\\)$`),
+    );
+    expect(body.runs[1].error_details.code).toBe(500);
+    expect(JSON.stringify(body.runs[1].error_details).length).toBeLessThanOrEqual(300);
+  });
+
+  it("counts escaped characters and every value of an error against one budget", async () => {
+    const response = { body: '"'.repeat(5000) };
+    const details = `{{ ${firstActionId}:document:Price }}`;
+    const body = await call(
+      history(
+        Array.from({ length: 100 }, (_, index) =>
+          run(manyRunId(index), "failure", {
+            error_type: "integration_bad_request",
+            error_details: {
+              message: `HTTP Status 500, Response: ${JSON.stringify(response)}`,
+              response,
+              details,
+            },
+          }),
+        ),
+      ),
+      { limit: 100 },
+    );
+
+    expect(body.runs).toHaveLength(100);
+    for (const listed of body.runs) {
+      const length = JSON.stringify(listed.error_details).length;
+      expect(length).toBeLessThanOrEqual(300);
+      expect(length).toBeGreaterThan(250);
+      expect(listed.error_details.details).toBe("{{ step:document:Price }}");
+    }
+  });
+
+  it("writes step for a step's id in an error, as the list does not show a run's steps", async () => {
+    const message = "The variable document.party:email is no longer available";
+    const details = `{{ list_item:${resolverId}:${firstActionId}:document.party:email }}`;
+    const { fetchImpl } = fakeFetch([
+      history([
+        run(failedRunId, "failure", {
+          error_type: "invalid_config",
+          error_details: { message, details },
+        }),
+      ]),
+    ]);
+    const handler = listAutomationRunsHandler(makeClient(fetchImpl), appUrl);
+
+    const result = await handler({ automation_id: automationId });
+
+    expect(JSON.parse(result.content[0].text).runs[0].error_details).toEqual({
+      message,
+      details: `{{ list_item:${resolverId}:step:document.party:email }}`,
+    });
+    expect(result.content[0].text).not.toContain(firstActionId);
   });
 
   it("returns isError for an automation that is not the user's", async () => {

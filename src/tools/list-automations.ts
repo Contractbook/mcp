@@ -12,6 +12,7 @@ export const listAutomationsConfig = {
   description:
     "Lists the user's automations with how each one is doing: whether it is published, how many times it has run and the status of its last run. " +
     "Covers the automations of the API key's user, not those of colleagues. " +
+    "The last run is the one that changed last, which is not always the one that started last. " +
     "last_run_status is a run status as explained in list_automation_runs, where a run's started_at tells a running run from a stuck one. " +
     "unpublish_reason tells why an unpublished automation is off: manual (the user turned it off), " +
     "circuit_breaker (Contractbook turned it off after it ran too often) or integration_disconnected (the integration it uses was disconnected). " +
