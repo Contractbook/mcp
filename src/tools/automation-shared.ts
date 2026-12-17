@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { parsePlaceholder, placeholderPattern, type StepConfig } from "../automations/common.js";
 import { checkComparison, comparisonShape } from "../automations/conditions.js";
+import { truncate } from "../contractbook/base-client.js";
 import type {
   AutomationAction,
   AutomationStepVariables,
@@ -82,6 +83,120 @@ export function inSequence<Result>(key: string, task: () => Promise<Result>): Pr
 
 export function automationUrl(appUrl: string, automationId: string) {
   return `${appUrl}/automations-hub#automation-builder=${automationId}`;
+}
+
+/** Opens the automation's run history in the web app, with one run expanded when its id is given. */
+export function automationHistoryUrl(appUrl: string, automationId: string, runId?: string) {
+  const entry = runId ? `&automation-history-entry=${runId}` : "";
+  return `${appUrl}/automations-hub#automation-history=${automationId}${entry}`;
+}
+
+export function nonEmpty<Value extends Record<string, unknown>>(
+  value: Value | null | undefined,
+): Value | undefined {
+  return value && Object.keys(value).length > 0 ? value : undefined;
+}
+
+/** A failed webhook or integration call stores the whole response body in a run's error. */
+export function shortenedErrorDetails(
+  details: Record<string, unknown> | null | undefined,
+  maxLength: number,
+): Record<string, unknown> | undefined {
+  const present = nonEmpty(details);
+  if (!present) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    Object.entries(present).map(([key, value]) => {
+      const text = typeof value === "string" ? value : JSON.stringify(value);
+      return [
+        key,
+        text.length > maxLength
+          ? `${truncate(text, maxLength)} (${text.length} characters in total)`
+          : value,
+      ];
+    }),
+  );
+}
+
+/**
+ * Cuts the values of a run's error until the whole error, as JSON, fits in maxLength characters,
+ * so a list of runs stays small however large, and however escaped, each run's error is.
+ */
+export function errorDetailsWithin(
+  details: Record<string, unknown> | null | undefined,
+  maxLength: number,
+): Record<string, unknown> | undefined {
+  const present = nonEmpty(details);
+  if (!present || JSON.stringify(present).length <= maxLength) {
+    return present;
+  }
+  // Cutting each value to maxLength characters cannot fit; search for about the longest cut that does.
+  let fits = 0;
+  let tooLong = maxLength;
+  while (tooLong - fits > 1) {
+    const middle = Math.floor((fits + tooLong) / 2);
+    if (JSON.stringify(shortenedErrorDetails(present, middle)).length <= maxLength) {
+      fits = middle;
+    } else {
+      tooLong = middle;
+    }
+  }
+  return shortenedErrorDetails(present, fits);
+}
+
+const STEP_ID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gi;
+const UNKNOWN_STEP = "step";
+// The step slot at the start of a placeholder, after an optional list item resolver. Only this
+// short, bounded head is matched, so the work per "{{ " is fixed: the full placeholder pattern
+// can scan to the end of the text from each unclosed "{{ ". The resolver is matched loosely,
+// not as a UUID, because it may already have been relabelled to `trigger` or `action N`; it
+// may not contain "{" or "}", so it cannot swallow the opening of the next placeholder.
+const PLACEHOLDER_STEP_SLOT = new RegExp(
+  String.raw`(\{\{ (?:list_item:[^:{}]{1,64}:)?)` + STEP_ID.source + "(?=:)",
+  "gi",
+);
+// Run data a webhook received can be nested arbitrarily deep. Below this depth a value is
+// replaced rather than walked, so relabelling never runs out of stack and never misses an id.
+const MAX_DEPTH = 64;
+const TOO_DEEP = "[nested too deep to show]";
+
+/**
+ * A run names its steps by id: in placeholders such as `{{ <step_id>:document:Price }}`, in the
+ * keys of step outputs and in the conditions a condition records. An action id would invite
+ * configure_automation_action on a config no read tool has shown, so each step in `labels` is
+ * named by its label instead, in every string and key, and any other step id in a placeholder
+ * becomes `step`. Anything nested more than 64 levels below `value` is replaced by a note, so
+ * the result is safe to compare, measure and serialise however deep the run data was.
+ */
+export function withStepLabels<Value>(
+  value: Value,
+  labels: ReadonlyMap<string, string> = new Map(),
+): Value {
+  const byId = new Map([...labels].map(([id, label]) => [id.toLowerCase(), label]));
+  const rename = (text: string) =>
+    text
+      .replace(STEP_ID, (id) => byId.get(id.toLowerCase()) ?? id)
+      .replace(PLACEHOLDER_STEP_SLOT, (_found, head: string) => `${head}${UNKNOWN_STEP}`);
+  return renameIn(value, rename) as Value;
+}
+
+function renameIn(value: unknown, rename: (text: string) => string, depth = 0): unknown {
+  if (typeof value === "string") {
+    return rename(value);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (depth >= MAX_DEPTH) {
+    return TOO_DEEP;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => renameIn(item, rename, depth + 1));
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [rename(key), renameIn(item, rename, depth + 1)]),
+  );
 }
 
 export function formatAction(action: AutomationAction) {

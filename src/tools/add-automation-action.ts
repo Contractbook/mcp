@@ -26,7 +26,7 @@ export const addAutomationActionConfig = {
     "Then call configure_automation_action. " +
     "Pass `config` here only when every placeholder it needs is already known from an earlier response.",
   inputSchema: z.object({
-    automation_id: z.uuid().describe("Automation ID, from create_automation"),
+    automation_id: z.uuid().describe("Automation ID, from create_automation or list_automations"),
     type: z.enum(actionTypes).describe("Action type, from get_automation_step_types"),
     name: z.string().min(1).optional().describe("Custom label for the action step"),
     config: configSchema

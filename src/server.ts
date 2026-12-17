@@ -14,6 +14,7 @@ import {
   createDocumentFromTemplateConfig,
   createDocumentFromTemplateHandler,
 } from "./tools/create-document-from-template.js";
+import { getAutomationRunConfig, getAutomationRunHandler } from "./tools/get-automation-run.js";
 import {
   getAutomationStepTypesConfig,
   getAutomationStepTypesHandler,
@@ -23,6 +24,11 @@ import {
   getDocumentContentHandler,
 } from "./tools/get-document-content.js";
 import { getTemplateConfig, getTemplateHandler } from "./tools/get-template.js";
+import {
+  listAutomationRunsConfig,
+  listAutomationRunsHandler,
+} from "./tools/list-automation-runs.js";
+import { listAutomationsConfig, listAutomationsHandler } from "./tools/list-automations.js";
 import { listDocumentsConfig, listDocumentsHandler } from "./tools/list-documents.js";
 import { listFormsConfig, listFormsHandler } from "./tools/list-forms.js";
 import { listTemplatesConfig, listTemplatesHandler } from "./tools/list-templates.js";
@@ -77,6 +83,21 @@ export function createServer({ client, appUrl }: ServerDependencies): McpServer 
     "configure_automation_action",
     configureAutomationActionConfig,
     configureAutomationActionHandler(client, appUrl),
+  );
+  server.registerTool(
+    "list_automations",
+    listAutomationsConfig,
+    listAutomationsHandler(client, appUrl),
+  );
+  server.registerTool(
+    "list_automation_runs",
+    listAutomationRunsConfig,
+    listAutomationRunsHandler(client, appUrl),
+  );
+  server.registerTool(
+    "get_automation_run",
+    getAutomationRunConfig,
+    getAutomationRunHandler(client, appUrl),
   );
 
   return server;

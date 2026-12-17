@@ -20,8 +20,8 @@ export interface HttpResponse<T = unknown> {
 
 const MAX_ERROR_BODY_LENGTH = 500;
 
-function truncate(text: string): string {
-  return text.length > MAX_ERROR_BODY_LENGTH ? `${text.slice(0, MAX_ERROR_BODY_LENGTH)}…` : text;
+export function truncate(text: string, maxLength = MAX_ERROR_BODY_LENGTH): string {
+  return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
 }
 
 export class HttpError extends Error {
